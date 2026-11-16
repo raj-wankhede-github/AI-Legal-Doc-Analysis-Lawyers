@@ -114,6 +114,9 @@ class User(Base):
     locked_until: Mapped[datetime | None] = mapped_column(default=None)
     last_login_at: Mapped[datetime | None] = mapped_column(default=None)
     password_changed_at: Mapped[datetime | None] = mapped_column(default=None)
+    # The hearing reminder e-mails of the India profile (services/hearing_reminders.py, migration 0008): on
+    # for every account until the user switches them off on *Account security* (FU-46).
+    hearing_reminders: Mapped[bool] = mapped_column(Boolean, default=True, server_default=sa.true())
     created_at: Mapped[datetime] = mapped_column(default=utcnow_default)
 
     firm: Mapped[Firm] = relationship(lazy="select")

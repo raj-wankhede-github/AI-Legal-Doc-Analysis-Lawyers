@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Me, SessionInfo } from '../../api/types';
 import i18n, { setLanguage } from '../../i18n';
 import { emptyResponse, errorResponse, installFetchMock, jsonResponse, type FetchMock } from '../../test/fetchMock';
-import { makeFirm, makeIndiaFirm, makeMe } from '../../test/fixtures';
+import { makeFirm, makeIndiaFirm, makeIndiaMe, makeMe, makeMeta } from '../../test/fixtures';
 import { enterText, renderWithProviders } from '../../test/utils';
 import AccountSecurityPage from '../AccountSecurityPage';
 
@@ -557,5 +557,72 @@ describe('AccountSecurityPage — MFA disable, profile and sessions', () => {
     await waitFor(() => expect(api.callsTo('DELETE', `/api/auth/sessions/${SESSIONS[0]!.id}`)).toHaveLength(1));
     await waitFor(() => expect(screen.getAllByTestId('session-row')).toHaveLength(1));
     expect(screen.getByText('Nincs más aktív munkamenet.')).toBeInTheDocument();
+  });
+});
+
+describe('AccountSecurityPage — hearing reminders (India profile)', () => {
+  const advocate = (overrides: Partial<Me> = {}): Me => makeIndiaMe({ locale: 'en', ...overrides });
+  // The switch's accessible name is its label followed by its description.
+  const LABEL = /^E-mail me the evening before a hearing/;
+
+  it('shows the switch only to users of India-profile firms', async () => {
+    setup().on('GET', '/api/meta', makeMeta({ email_enabled: true }));
+    const { unmount } = render();
+    expect(await screen.findByTestId('profile-card')).toBeInTheDocument();
+    expect(screen.queryByTestId('hearing-reminders-card')).not.toBeInTheDocument();
+    unmount();
+
+    setup().on('GET', '/api/meta', makeMeta({ email_enabled: true }));
+    render(advocate());
+    const card = await screen.findByTestId('hearing-reminders-card');
+    expect(within(card).getByRole('heading', { name: 'Hearing reminders' })).toBeInTheDocument();
+    const toggle = within(card).getByRole('switch', { name: LABEL });
+    expect(toggle).toBeChecked();
+    expect(card).toHaveTextContent('without the case title or the parties');
+    await waitFor(() => expect(screen.queryByTestId('hearing-reminders-email-off')).not.toBeInTheDocument());
+  });
+
+  it('switches the reminders off and on again through PATCH /api/auth/me', async () => {
+    const api = setup().on('GET', '/api/meta', makeMeta({ email_enabled: true }));
+    api.on('PATCH', '/api/auth/me', (request) => jsonResponse({ ...advocate(), ...(request.body as object) }));
+    const { user } = render(advocate());
+    const toggle = await screen.findByRole('switch', { name: LABEL });
+    await user.click(toggle);
+    await waitFor(() => expect(api.callsTo('PATCH', '/api/auth/me')[0]?.body).toEqual({ hearing_reminders: false }));
+    expect(await screen.findByText('Hearing reminders are switched off.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('switch', { name: LABEL })).not.toBeChecked());
+
+    await user.click(screen.getByRole('switch', { name: LABEL }));
+    await waitFor(() => expect(api.callsTo('PATCH', '/api/auth/me')[1]?.body).toEqual({ hearing_reminders: true }));
+    expect(await screen.findByText('Hearing reminders are switched on.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('switch', { name: LABEL })).toBeChecked());
+  });
+
+  it('shows a switched-off choice and keeps it when saving fails', async () => {
+    const api = setup().on('GET', '/api/meta', makeMeta({ email_enabled: true }));
+    api.on('PATCH', '/api/auth/me', () => errorResponse(422, 'validation_error'));
+    const { user } = render(advocate({ hearing_reminders: false }));
+    const toggle = await screen.findByRole('switch', { name: LABEL });
+    expect(toggle).not.toBeChecked();
+    await user.click(toggle);
+    await waitFor(() => expect(api.callsTo('PATCH', '/api/auth/me')).toHaveLength(1));
+    await waitFor(() => expect(within(screen.getByTestId('hearing-reminders-card')).getByRole('alert')).toBeInTheDocument());
+    expect(screen.getByRole('switch', { name: LABEL })).not.toBeChecked();
+  });
+
+  it('says that no reminder arrives while the server sends no e-mail', async () => {
+    setup().on('GET', '/api/meta', makeMeta({ email_enabled: false }));
+    render(advocate());
+    const note = await screen.findByTestId('hearing-reminders-email-off');
+    expect(note).toHaveTextContent('This server sends no e-mail at the moment, so no reminder reaches you.');
+  });
+
+  it.each(['hi', 'mr'] as const)('is translated in the %s interface', async (language) => {
+    setup().on('GET', '/api/meta', makeMeta({ email_enabled: true }));
+    render(advocate({ locale: language }));
+    const t = i18n.getFixedT(language, 'account');
+    const card = await screen.findByTestId('hearing-reminders-card');
+    expect(await within(card).findByRole('switch', { name: (name) => name.startsWith(t('hearing_reminders.label')) })).toBeChecked();
+    expect(within(card).getByRole('heading', { name: t('hearing_reminders.title') })).toBeInTheDocument();
   });
 });

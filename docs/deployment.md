@@ -388,7 +388,8 @@ Verdictum sends four kinds of e-mail:
   open case gets one e-mail listing their hearings of the next day: the time, the court and court hall and a link
   to the case's hearings (`VERDICTUM_PUBLIC_URL/cases/<id>/hearings`) and to the calendar. It names no case, party
   or purpose. The worker queues the reminders about every ten minutes (job `hearing.reminder`, one per member and
-  day); `VERDICTUM_HEARING_REMINDERS_ENABLED=false` turns them off.
+  day); `VERDICTUM_HEARING_REMINDERS_ENABLED=false` turns them off for the whole deployment, and each user can switch
+  their own off on *Account security* (since 2026-11-16, FU-46). Each e-mail ends with that page's link.
 - **The notice of a changed sign-in address** (since 2026-11-16). When an administrator changes a user's e-mail
   address (*Users* › *Change email address*), the previous and the new address each get a short notice in the
   user's interface language, with the new address and the sign-in link (`VERDICTUM_PUBLIC_URL/login`); one job

@@ -52,6 +52,8 @@ export function makeMe(overrides: Partial<Me> = {}): Me {
     mfa_enabled: false,
     mfa_verified: false,
     mfa_enrollment_required: false,
+    // `null`: the Hungarian firm keeps no hearing diary, so there are no hearing reminders to choose.
+    hearing_reminders: null,
     firm: makeFirm(),
     ...overrides,
   };
@@ -81,6 +83,7 @@ export function makeIndiaMe(overrides: Partial<Me> = {}): Me {
     id: '44444444-4444-4444-8444-444444444444',
     email: 'advocate@example-legal.in',
     full_name: 'Adv. Example Advocate',
+    hearing_reminders: true,
     firm: makeIndiaFirm(),
     ...overrides,
   });

@@ -21,6 +21,14 @@
     "save": "Save profile",
     "saved": "Your profile was saved."
   },
+  "hearing_reminders": {
+    "title": "Hearing reminders",
+    "label": "E-mail me the evening before a hearing",
+    "description": "The evening before a hearing of one of your cases, Verdictum e-mails you its time, court and court hall (without the case title or the parties). Switch it off if you do not want these e-mails.",
+    "email_off": "This server sends no e-mail at the moment, so no reminder reaches you. Your choice applies once e-mail is set up.",
+    "saved_on": "Hearing reminders are switched on.",
+    "saved_off": "Hearing reminders are switched off."
+  },
   "password": {
     "title": "Change password",
     "intro": "After changing your password you are signed out on every other device; this device stays signed in.",

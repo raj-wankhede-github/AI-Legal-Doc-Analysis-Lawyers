@@ -59,7 +59,7 @@ hearing diary and calendar of the India profile (the owner's decision of 2026-11
 request #43), FU-11 to FU-16 the same day (pull request #44), FU-17 to FU-19 too (pull request #46), FU-8 on
 2026-11-03 for drafting only and FU-20 the same day (pull request #53), FU-21 and FU-22 on 2026-11-04 (pull request
 #57), FU-24 on 2026-11-05 (pull request #60), FU-23 the same day (pull request #61) and FU-25 to FU-27 and FU-29 to
-FU-32 on 2026-11-12 (pull request #65), FU-33 on 2026-11-13 (pull request #66) and FU-34 to FU-44 on 2026-11-16 (pull request #71); they are under "Done". The part
+FU-32 on 2026-11-12 (pull request #65), FU-33 on 2026-11-13 (pull request #66) and FU-34 to FU-44 and FU-46 on 2026-11-16 (pull request #71); they are under "Done". The part
 of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stays open for Safari on macOS.
 
 ### FU-3: Check Sonnet 5.5 and Haiku 5.5 per feature before a firm moves off Opus 5.5
@@ -160,24 +160,6 @@ of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stay
   and the new screenshots are in the three Indian sets.
 - **Where it is referenced:** [testing.md §13](testing.md#13-not-yet-tested-or-measured).
 
-### FU-46: Let each user choose whether and when they get hearing reminders
-
-- **Status:** Open.
-- **Raised:** 2026-11-16, in the work on the hearing diary (see "Open").
-- **Area:** hearing reminders (`backend/verdictum/services/hearing_reminders.py`), account settings.
-- **Priority:** Low.
-- **Today:** every active member of an open case gets the reminder e-mail the evening before a hearing; the hour is
-  one deployment setting (`VERDICTUM_HEARING_REMINDER_HOUR`, default 18 in the firm's timezone) and the reminders are
-  switched on or off for the whole deployment (`VERDICTUM_HEARING_REMINDERS_ENABLED`). A member who does not want
-  them (an assistant, a viewer added for reading) cannot turn them off.
-- **Why it matters:** unwanted e-mails get filtered as spam, and then the wanted ones are missed too.
-- **Proposal:** a user preference on *Account security* (or a profile page): reminders on or off, perhaps the
-  morning of the day instead of the evening before; stored on `users` (a migration), read by `_queue_for_firm`.
-  Optionally a firm-level hour in *Admin > Settings*.
-- **Size:** Small to Medium.
-- **How to check it once done:** backend tests that a user who switched them off gets no job, Vitest of the setting.
-- **Where it is referenced:** this file only.
-
 ### FU-47: Fill in the court details and the next date from eCourts by CNR number
 
 - **Status:** Open.
@@ -215,6 +197,31 @@ of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stay
 - **Where it is referenced:** this file only.
 
 ## Done
+
+### FU-46: Let each user choose whether and when they get hearing reminders
+
+- **Status:** Done (2026-11-16, pull request #71) for the switch itself; the "morning of the day" variant and a
+  firm-level hour were not built (no one asked for them yet). Migration `0008` adds `users.hearing_reminders` (not
+  null, default on). `GET /api/auth/me` returns it (`null` in a Hungarian firm) and `PATCH /api/auth/me` sets it (422
+  `not_available` in a Hungarian firm); the reminder pass skips users who switched it off, and the job checks again
+  before it sends. The e-mail ends with a line on how to switch it off, and *Account security* has a *Hearing
+  reminders* card for users of India-profile firms, with a note when the installation sends no e-mail. Checked with
+  new cases of `test_account.py`, `test_hearing_reminders.py`, `test_migrations.py` (offline SQL, SQLite round trip,
+  PostgreSQL downgrade of `0008`) and `AccountSecurityPage.test.tsx`.
+- **Raised:** 2026-11-16, in the work on the hearing diary (see "Open").
+- **Area:** hearing reminders (`backend/verdictum/services/hearing_reminders.py`), account settings.
+- **Priority:** Low.
+- **Today:** every active member of an open case gets the reminder e-mail the evening before a hearing; the hour is
+  one deployment setting (`VERDICTUM_HEARING_REMINDER_HOUR`, default 18 in the firm's timezone) and the reminders are
+  switched on or off for the whole deployment (`VERDICTUM_HEARING_REMINDERS_ENABLED`). A member who does not want
+  them (an assistant, a viewer added for reading) cannot turn them off.
+- **Why it matters:** unwanted e-mails get filtered as spam, and then the wanted ones are missed too.
+- **Proposal:** a user preference on *Account security* (or a profile page): reminders on or off, perhaps the
+  morning of the day instead of the evening before; stored on `users` (a migration), read by `_queue_for_firm`.
+  Optionally a firm-level hour in *Admin > Settings*.
+- **Size:** Small to Medium.
+- **How to check it once done:** backend tests that a user who switched them off gets no job, Vitest of the setting.
+- **Where it is referenced:** this file only.
 
 ### FU-44: Mark the search words inside the opened passage
 

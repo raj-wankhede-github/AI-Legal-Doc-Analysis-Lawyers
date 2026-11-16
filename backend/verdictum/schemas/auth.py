@@ -64,6 +64,9 @@ class MfaRecoveryCodesRequest(StrictRequest):
 class UpdateMeRequest(StrictRequest):
     full_name: Annotated[FullName, AfterValidator(_non_empty)] | None = None
     locale: Locale | None = None
+    # The hearing reminder e-mails (India profile only: 422 ``not_available`` in a firm without a hearing
+    # diary; FU-46).
+    hearing_reminders: bool | None = None
 
 
 class PasswordChangeRequest(StrictRequest):
@@ -106,6 +109,9 @@ class Me(BaseModel):
     mfa_enabled: bool
     mfa_verified: bool
     mfa_enrollment_required: bool
+    # Whether the user gets the hearing reminder e-mails (FU-46); ``None`` in a firm whose legal profile keeps
+    # no hearing diary (Hungary), where there is nothing to remind.
+    hearing_reminders: bool | None = None
     firm: FirmBrief
 
 

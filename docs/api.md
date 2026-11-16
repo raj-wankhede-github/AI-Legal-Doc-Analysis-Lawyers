@@ -452,14 +452,15 @@ Router: `backend/verdictum/api/auth.py` · Schemas: `backend/verdictum/schemas/a
 
 **`GET /api/auth/me`**
 
-- **Returns:** `Me` = `{id, email, full_name, role, locale, mfa_enabled, mfa_verified, mfa_enrollment_required, firm}`, where `firm` = `{id, name, mfa_required, legal_profile, default_content_language, document_languages, output_languages, ocr_vision_fallback, ai_available}`. `document_languages` and `output_languages` are what the firm's legal profile allows ([1.11](#111-languages-and-legal-profiles)); `ocr_vision_fallback` is the firm's own vision OCR switch (the deployment switch is in `GET /api/meta`). `ai_available` is `false` once the firm's monthly AI budget is used up, by the rule of the `402 ai_budget_exceeded` check (`budget_exceeded` in `backend/verdictum/services/usage.py`: no budget means unlimited; a month-to-date spend equal to or above the budget means used up). Every role gets it, without amounts (the budget and the spend stay in `GET /api/admin/usage`). It is a hint: the AI endpoints still check the budget themselves. The same `Me`, with the flag, is returned by sign-in, MFA verification, `PATCH /api/auth/me` and the invitation acceptance.
+- **Returns:** `Me` = `{id, email, full_name, role, locale, mfa_enabled, mfa_verified, mfa_enrollment_required, hearing_reminders, firm}`, where `firm` = `{id, name, mfa_required, legal_profile, default_content_language, document_languages, output_languages, ocr_vision_fallback, ai_available}`. `document_languages` and `output_languages` are what the firm's legal profile allows ([1.11](#111-languages-and-legal-profiles)); `ocr_vision_fallback` is the firm's own vision OCR switch (the deployment switch is in `GET /api/meta`). `ai_available` is `false` once the firm's monthly AI budget is used up, by the rule of the `402 ai_budget_exceeded` check (`budget_exceeded` in `backend/verdictum/services/usage.py`: no budget means unlimited; a month-to-date spend equal to or above the budget means used up). Every role gets it, without amounts (the budget and the spend stay in `GET /api/admin/usage`). It is a hint: the AI endpoints still check the budget themselves. `hearing_reminders` (since 2026-11-16, [FU-46](follow-ups.md#fu-46-let-each-user-choose-whether-and-when-they-get-hearing-reminders)) says whether the user gets the hearing reminder e-mails of the India profile (`true` for every account until they switch them off); it is `null` in a firm whose legal profile keeps no hearing diary (Hungary). The same `Me`, with the flag, is returned by sign-in, MFA verification, `PATCH /api/auth/me` and the invitation acceptance.
 - **Use:** the SPA calls it to decide where to route, and takes the language choices of the upload, case and template forms from `firm`. While `firm.ai_available` is `false`, the case screens show a notice and disable *Send question*, *Run analysis* / *Run again*, *Generate draft* and *Start revision* ([ai-costs.md](ai-costs.md#when-the-firms-ai-budget-is-used-up)); a `402 ai_budget_exceeded` from any request makes the SPA reload `me`, so the screens follow without a page reload.
 - **CSRF cookie:** when the request's `vd_csrf` cookie is missing or does not match the session (a damaged cookie, or a master-key rotation), the response sets it again, with the attributes it gets at sign-in. Reloading the app therefore repairs `403 csrf_failed`. The token is the HMAC of the server-side session id and the cookie is readable by JavaScript anyway, so this hands out nothing new.
 
 **`PATCH /api/auth/me`**
 
-- **Body:** `{full_name?, locale?: "hu" | "en" | "hi" | "mr"}`.
-- **Audit:** `user.updated` (`self_service: true`).
+- **Body:** `{full_name?, locale?: "hu" | "en" | "hi" | "mr", hearing_reminders?: boolean}`. `hearing_reminders` switches the user's own hearing reminder e-mails off (`false`) or on again (`true`); the worker queues no reminder for a user who switched them off and sends none that was queued before ([2.5.1](#251-hearing-diary-and-calendar-india-profile)).
+- **Errors:** `422 validation_error`; `fields.hearing_reminders: ["not_available"]` in a firm without a hearing diary (Hungary), and then nothing of the request is saved.
+- **Audit:** `user.updated` (`{fields, self_service: true}`; `fields` names `full_name`, `locale` or `hearing_reminders`).
 
 **`POST /api/auth/password`**
 
@@ -691,7 +692,7 @@ A firm admin who is not a member of the case gets `404` (purposes and outcomes a
 
 **`PATCH /api/cases/{case_id}/hearings/{hearing_id}`**
 
-- **Body:** any of the `POST` fields; `null` clears `hearing_time`, `purpose` or `outcome`, `hearing_date` cannot be `null`. Moving the hearing to another day or time clears its reminder claim, so the new day gets its own e-mail reminder.
+- **Body:** any of the `POST` fields; `null` clears `hearing_time`, `purpose` or `outcome`, `hearing_date` cannot be `null`. Moving the hearing to another day or time clears its reminder claim, so the new day gets its own e-mail reminder. The reminder goes to every active member of the open case who has not switched the reminders off (`hearing_reminders` of `PATCH /api/auth/me`).
 - **Errors:** `404` for a hearing of another case or firm.
 - **Audit:** `case.hearing.updated` (`{fields, hearing_date, old_hearing_date?}`); no event when nothing changed.
 

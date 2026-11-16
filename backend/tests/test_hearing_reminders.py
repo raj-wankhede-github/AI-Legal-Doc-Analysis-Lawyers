@@ -126,6 +126,43 @@ def test_tomorrows_hearings_of_open_cases_are_queued_once_per_member(db, app, in
     assert [job.payload["hearing_ids"] for job in _jobs(db)[2:]] == [[str(late.id)]] * 2
 
 
+def test_a_member_who_switched_the_reminders_off_gets_no_job(db, app, india, mail_on, mail_server):
+    """FU-46: the hearing is claimed as usual; the member who switched the e-mails off gets no job."""
+    india.editor.hearing_reminders = False
+    db.commit()
+    hearing = _hearing(db, india.case, at=time(10, 30))
+    assert _queue(app, mail_on) == 1
+    assert sorted(job.payload["user_id"] for job in _jobs(db)) == sorted(
+        [str(india.owner.id), str(india.viewer.id)]
+    )
+    db.expire_all()
+    assert db.get(Hearing, hearing.id).reminder_queued_at is not None
+    run_jobs(app)
+    assert sorted(mail_server.recipients()) == sorted([india.owner.email, india.viewer.email])
+    # switched on again: from the next claim on (a moved or new hearing), not for the one claimed already
+    india.editor.hearing_reminders = True
+    db.commit()
+    assert _queue(app, mail_on, DUE.replace(hour=15)) == 0
+    _hearing(db, india.case, at=time(15, 0))
+    assert _queue(app, mail_on, DUE.replace(hour=16)) == 1
+    assert str(india.editor.id) in [job.payload["user_id"] for job in _jobs(db)[2:]]
+
+
+def test_a_member_who_switches_them_off_after_queueing_gets_no_email(
+    db, app, india, mail_on, mail_server, caplog
+):
+    _hearing(db, india.case, at=time(10, 30))
+    assert _queue(app, mail_on) == 1
+    india.owner.hearing_reminders = False
+    db.commit()
+    with caplog.at_level(logging.INFO):
+        assert run_jobs(app) == 3
+    assert sorted(mail_server.recipients()) == sorted([india.editor.email, india.viewer.email])
+    [skipped] = [r for r in caplog.records if r.getMessage() == "hearing_reminder.switched_off"]
+    assert skipped.user_id == str(india.owner.id)
+    assert india.owner.email not in caplog.text
+
+
 def test_hungarian_firms_get_no_reminders(db, app, mail_on, frozen_time):
     world = make_world(db)
     _hearing(db, world.case, date(2026, 11, 17))
@@ -226,6 +263,8 @@ def test_each_member_gets_one_email_without_the_case_title(db, app, india, mail_
     assert lines[first + 2] == "- 10:30, Civil Judge Senior Division, Pune, court hall 4"
     assert f"{mail_on.public_url}/cases/{india.case.id}/hearings" in body
     assert f"{mail_on.public_url}/calendar" in body
+    # how to stop them (FU-46): the sentence and the page, as the last lines
+    assert lines[-2:] == [TEXTS["en"].opt_out, f"{mail_on.public_url}/account/security"]
     for private in ("Shinde", "Kulkarni", "Suresh", "Cross-examination", india.case.title):
         assert private not in body and private not in str(message["Subject"])
     sent = [r for r in caplog.records if r.getMessage() == "hearing_reminder.sent"]
@@ -262,7 +301,9 @@ def test_the_email_is_written_in_the_members_language(
 def test_every_language_has_the_same_fields_and_its_own_full_stop() -> None:
     assert set(TEXTS) == {"en", "hu", "hi", "mr"}
     assert TEXTS["hi"].privacy_note.endswith("।") and TEXTS["hi"].footer.endswith("।")
+    assert TEXTS["hi"].opt_out.endswith("।")
     assert TEXTS["mr"].privacy_note.endswith(".") and "।" not in "".join(vars(TEXTS["mr"]).values())
+    assert TEXTS["mr"].opt_out.endswith(".")
 
 
 def test_a_member_who_left_the_case_or_a_closed_case_gets_nothing(db, app, india, mail_on, mail_server):

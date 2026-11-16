@@ -66,6 +66,7 @@ from verdictum.errors import (
     forbidden,
     not_found,
     too_many_requests,
+    validation_failed,
 )
 from verdictum.languages import profile_spec
 from verdictum.models import AuthSession, Firm, User
@@ -177,6 +178,9 @@ def build_me(db: Session, user: User, firm: Firm, session: AuthSession) -> Me:
         mfa_enabled=user.mfa_enabled,
         mfa_verified=bool(session.mfa_verified),
         mfa_enrollment_required=bool(firm.mfa_required and not user.mfa_enabled),
+        hearing_reminders=(
+            bool(user.hearing_reminders) if profile_spec(firm.legal_profile).hearing_diary else None
+        ),
         firm=firm_brief(db, firm),
     )
 
@@ -668,6 +672,8 @@ def update_me(
     auth: AuthContext = Depends(get_auth),
     db: Session = Depends(get_db),
 ) -> Me:
+    if body.hearing_reminders is not None and not profile_spec(auth.firm.legal_profile).hearing_diary:
+        raise validation_failed({"hearing_reminders": ["not_available"]})  # no hearings to remind (Hungary)
     changed: list[str] = []
     if body.full_name is not None and body.full_name != auth.user.full_name:
         auth.user.full_name = body.full_name
@@ -675,6 +681,9 @@ def update_me(
     if body.locale is not None and body.locale != auth.user.locale:
         auth.user.locale = body.locale
         changed.append("locale")
+    if body.hearing_reminders is not None and body.hearing_reminders != auth.user.hearing_reminders:
+        auth.user.hearing_reminders = body.hearing_reminders
+        changed.append("hearing_reminders")
     if changed:
         audit.record(
             db,
