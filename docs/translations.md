@@ -354,13 +354,13 @@ módosíthatja.", Hindi "आपकी फ़र्म के प्रशास�
 **Texts outside the interface bundles: the notice of a changed sign-in address.** The e-mail to the previous and to
 the new address when an administrator changes a user's sign-in address (2026-11-16, FU-41) is written in the user's
 interface language from `backend/verdictum/services/email_change_notices.py` (`TEXTS`, one `NoticeTexts` per
-language): the title (Hindi "आपका साइन-इन ईमेल पता बदल दिया गया", Marathi "तुमचा साइन इन ईमेल पत्ता बदलला", Hungarian
+language): the title (Hindi "आपका साइन-इन ईमेल पता बदल दिया गया", Marathi "आपला साइन इन ईमेल पत्ता बदलला", Hungarian
 "Megváltozott a bejelentkezési e-mail-címe"), one sentence pair for the previous and one for the new address, the
 note to contact the firm's administrator about an unexpected change, the labels *Firm* and *Sign in* and the
-closing line; the greetings are those of the other e-mails, and the Marathi text addresses the reader with तुम्ही as
-the other Marathi e-mails do. The Hindi and Marathi texts are machine-written, **native review pending**;
-`backend/tests/test_admin_user_email.py` checks that the Hindi sentences end with the danda and that the Marathi
-ones have none.
+closing line; the greetings are those of the other e-mails, and the Marathi text addresses the reader with the
+formal आपण, as the other Marathi e-mails do (since OB-27). The Hindi and Marathi texts are machine-written,
+**native review pending**; `backend/tests/test_admin_user_email.py` checks that the Hindi sentences end with the
+danda and that the Marathi ones have none.
 
 The 6 keys of the hearing reminder switch of 2026-11-16
 ([FU-46](follow-ups.md#fu-46-let-each-user-choose-whether-and-when-they-get-hearing-reminders)) are
@@ -397,7 +397,7 @@ sends the evening before a hearing (2026-11-16, India profile) is written in eac
 "कल की सुनवाइयाँ, {date}", Marathi "उद्याच्या सुनावण्या, {date}", Hungarian "Holnapi tárgyalások, {date}"), the opening
 sentence, *time not set*, *court hall*, the labels *Open the case's hearings*, *Firm* and *Your calendar*, a
 confidentiality note (the e-mail names no case and no party), the closing line and, since FU-46, where to switch the
-reminders off (Hindi "आप Verdictum में खाता सुरक्षा पृष्ठ पर ये अनुस्मारक ई-मेल बंद कर सकते हैं।", Marathi "तुम्ही
+reminders off (Hindi "आप Verdictum में खाता सुरक्षा पृष्ठ पर ये अनुस्मारक ई-मेल बंद कर सकते हैं।", Marathi "आपण
 Verdictum मधील खात्याची सुरक्षा या पृष्ठावर हे स्मरण ई-मेल बंद करू शकता.", Hungarian "Az emlékeztetőket a Verdictum
 Fiók biztonsága oldalán kapcsolhatja ki.", followed by the page's link); the greetings are those of the other
 e-mails. The `.ics` files of *Add to my calendar* carry their own labels from
@@ -453,7 +453,7 @@ was written with the English one.
 **Texts outside the interface bundles: the batch-draft e-mail.** The e-mail to the lawyer whose batch draft is ready
 or could not be finished (2026-11-03, FU-8) is written in the lawyer's interface language from
 `backend/verdictum/services/draft_emails.py` (`TEXTS`, one `DraftEmailTexts` per language): the titles (Hindi
-"आपका मसौदा तैयार है" / "आपका मसौदा पूरा नहीं हो सका", Marathi "तुमचा मसुदा तयार आहे" / "तुमचा मसुदा पूर्ण होऊ शकला नाही",
+"आपका मसौदा तैयार है" / "आपका मसौदा पूरा नहीं हो सका", Marathi "आपला मसुदा तयार आहे" / "आपला मसुदा पूर्ण होऊ शकला नाही",
 Hungarian "Elkészült a tervezete" / "A tervezetét nem sikerült elkészíteni"), the main sentences, the labels *Firm*
 and *Open the draft*, a confidentiality note (the e-mail names no case and no document) and the closing line. The
 Hindi and Marathi texts are machine-written, **native review pending**; the greetings are those of the budget alert
@@ -471,7 +471,7 @@ greeting (Hindi "नमस्ते {name},", Marathi "नमस्कार {na
 "महिना", "वापर आणि खर्च", "अंदाजपत्रक बदला", the last two as in `common:nav.admin_usage` and
 `admin:usage.budget.manage`), the rupee note (the text of `admin:money.rate_hint`) and the closing line, Hindi
 "आपको यह ई-मेल इसलिए मिला है क्योंकि आप Verdictum में इस फ़र्म के प्रशासक हैं। यह महीने में अधिकतम दो बार भेजा जाता है: जब बजट का 90%
-उपयोग हो जाता है और जब बजट समाप्त हो जाता है।", Marathi "तुम्ही Verdictum मध्ये या फर्मचे प्रशासक असल्यामुळे तुम्हाला हा ई-मेल
+उपयोग हो जाता है और जब बजट समाप्त हो जाता है।", Marathi "आपण Verdictum मध्ये या फर्मचे प्रशासक असल्यामुळे आपल्याला हा ई-मेल
 मिळाला आहे. तो महिन्यातून जास्तीत जास्त दोनदा पाठवला जातो: अंदाजपत्रकाचा 90% वापर झाल्यावर आणि अंदाजपत्रक संपल्यावर." The
 Hindi and Marathi e-mail texts are machine-written, **native review pending**; Hindi sentences end with the danda
 and Marathi ones with the full stop, as in the interface (a test checks that the Marathi e-mail has no danda). The
@@ -585,7 +585,9 @@ These apply to every new or changed string.
   added or dropped). Word order around a placeholder may change.
 - Register:
   - Hindi uses the formal *आप* and polite imperatives (*करें*, *चुनें*), never *तुम* or *तू*.
-  - Marathi uses the formal *आपण* and polite forms.
+  - Marathi uses the formal *आपण* and polite forms (*आपला*, *आपल्या*, *आपल्याला*), never *तुम्ही* or *तू*: in the
+    bundles and, since OB-27 (2026-11-16, the product owner's decision), in the e-mails the backend writes
+    (checked by `frontend/src/i18n/__tests__/terminology.test.ts` and `backend/tests/test_email_register.py`).
   - Hungarian uses the formal *Ön* register of the existing bundle.
 - Artificial intelligence:
   - Hindi and Marathi keep **"AI"** in Latin letters (not *एआई*, *एआय* or a spelled-out term).

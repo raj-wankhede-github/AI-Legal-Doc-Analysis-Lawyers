@@ -126,7 +126,7 @@ describe('[mr] legal terms', () => {
 
   it('[mr] uses the formal address (आपण), never तू or तुम्ही', () => {
     const informal = [...marathi].filter(([, text]) =>
-      /(^|[\s(“])(तू|तुम्ही|तुमचा|तुमची|तुमचे|तुम्हाला|तुझा|तुझी|तुझे|तुला)([\s,.।?!”)]|$)/.test(text),
+      /(^|[\s(“])(तू|तुम्ही|तुमचा|तुमची|तुमचे|तुमच्या|तुम्हाला|तुम्हांला|तुझा|तुझी|तुझे|तुझ्या|तुला)([\s,.।?!”)]|$)/.test(text),
     );
     expect(informal.map(([key]) => key)).toEqual([]);
     expect([...marathi].some(([, text]) => /आपण|आपल्या/.test(text))).toBe(true);

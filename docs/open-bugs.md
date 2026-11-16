@@ -43,17 +43,32 @@ Fields of an entry:
 
 ## Open
 
-OB-27 was found on 2026-11-16 in the work on FU-34 to FU-48 and left for the product owner's decision. OB-22 to
-OB-26, found the same day in a scan of the interface by hand (the Docker stack of `main` in Chrome), were fixed that
-day (under "Closed"); the add-on features found in that scan are FU-34 to FU-44 in [follow-ups.md](follow-ups.md).
-Since the fix of OB-19 the accessibility journeys 47 and 48 accept no violation: `ALLOW_LIST` in
-`frontend/e2e/functional/a11y.spec.ts` is empty.
+No defect is open. OB-27, found on 2026-11-16 in the work on FU-34 to FU-48, was fixed the next day at the product
+owner's decision; OB-22 to OB-26, found the same day in a scan of the interface by hand (the Docker stack of `main` in
+Chrome), were fixed that day (all under "Closed"); the add-on features found in that scan are FU-34 to FU-44 in
+[follow-ups.md](follow-ups.md). Since the fix of OB-19 the accessibility journeys 47 and 48 accept no violation:
+`ALLOW_LIST` in `frontend/e2e/functional/a11y.spec.ts` is empty.
+
+## Closed
+
+OB-8 to OB-15 were found and fixed on 2026-11-05, and OB-21 found on 2026-11-05 and fixed on 2026-11-06, in the work
+on the functional browser journeys
+([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)). OB-16 to OB-20,
+found in the same work, were fixed on 2026-11-12 (pull request #64). OB-22 to OB-26 were found on 2026-11-16 in a
+scan of the interface by hand (the Docker stack of `main` in Chrome) and fixed the same day (pull request
+#70). OB-27, found the same day in the work on FU-34 to FU-48, was fixed the next day (pull request
+#75).
 
 ### OB-27: The Marathi e-mails address the reader with तुम्ही, not the formal आपण of the interface
 
-- **Status:** Open; found while FU-41 added a fourth Marathi e-mail, left for the product owner's decision (the texts
-  are machine-written and wait for the native review of
-  [FU-9](follow-ups.md#fu-9-native-speaker-review-of-the-new-hindi-and-marathi-texts)).
+- **Status:** Fixed (2026-11-17, pull request #75) at the product owner's decision of the same day ("switch now.
+  dont wait for FU-9 review.", `docs/design/indic/USER_DECISIONS.md`): the Marathi texts of the four e-mails use आपण,
+  आपला, आपल्या and आपल्याला (the verb forms stay the same), and so do the two calendar texts of the Marathi bundle
+  that still had तुमच्या (`cases:calendar.description` and `cases:calendar.empty`). Checked by the new
+  `backend/tests/test_email_register.py` (every table of e-mail texts of the four modules, tables added later
+  included: no informal Marathi or Hindi form, the formal one present) and by the Marathi terminology test of the
+  bundles, which now also catches तुमच्या, तुम्हांला and तुझ्या. The texts stay machine-written; the native review of
+  [FU-9](follow-ups.md#fu-9-native-speaker-review-of-the-new-hindi-and-marathi-texts) still covers them.
 - **Found:** 2026-11-16, in the work on FU-34 to FU-48 (the review of FU-41's e-mail texts).
 - **Area:** the Marathi texts of the outgoing e-mails: `backend/verdictum/services/budget_alerts.py` (1 form),
   `draft_emails.py` (7), `email_change_notices.py` (6) and `hearing_reminders.py` (3).
@@ -72,16 +87,7 @@ Since the fix of OB-19 the accessibility journeys 47 and 48 accept no violation:
 - **Proposed fix:** rewrite the Marathi e-mail texts with आपण, आपला, आपल्या and आपल्याला (verb forms stay the same), and
   extend the terminology check to the e-mail texts (a backend test over the four `TEXTS` tables). Best done with the
   native review of FU-9, which would also confirm the register a Marathi law firm expects in e-mails.
-- **Revisit:** with FU-9, or when the owner decides to change the texts before that review.
-
-## Closed
-
-OB-8 to OB-15 were found and fixed on 2026-11-05, and OB-21 found on 2026-11-05 and fixed on 2026-11-06, in the work
-on the functional browser journeys
-([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)). OB-16 to OB-20,
-found in the same work, were fixed on 2026-11-12 (pull request #64). OB-22 to OB-26 were found on 2026-11-16 in a
-scan of the interface by hand (the Docker stack of `main` in Chrome) and fixed the same day (pull request
-#70).
+- **Revisit:** with FU-9 (the native review of the texts).
 
 ### OB-26: The profile says the administrator changes e-mail addresses, but no one can
 
