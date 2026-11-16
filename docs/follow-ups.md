@@ -59,7 +59,7 @@ hearing diary and calendar of the India profile (the owner's decision of 2026-11
 request #43), FU-11 to FU-16 the same day (pull request #44), FU-17 to FU-19 too (pull request #46), FU-8 on
 2026-11-03 for drafting only and FU-20 the same day (pull request #53), FU-21 and FU-22 on 2026-11-04 (pull request
 #57), FU-24 on 2026-11-05 (pull request #60), FU-23 the same day (pull request #61) and FU-25 to FU-27 and FU-29 to
-FU-32 on 2026-11-12 (pull request #65), FU-33 on 2026-11-13 (pull request #66) and FU-34 to FU-36 on 2026-11-16 (pull request #71); they are under "Done". The part
+FU-32 on 2026-11-12 (pull request #65), FU-33 on 2026-11-13 (pull request #66) and FU-34 to FU-37 on 2026-11-16 (pull request #71); they are under "Done". The part
 of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stays open for Safari on macOS.
 
 ### FU-3: Check Sonnet 5.5 and Haiku 5.5 per feature before a firm moves off Opus 5.5
@@ -135,25 +135,6 @@ of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stay
 - **Where it is referenced:** [testing.md §6.1 and §13](testing.md#13-gaps-and-next-steps), frontend/e2e/README.md
   (the results), README.md, ADR 0018, architecture.md §12, development.md §16, requirements-traceability.md §10,
   vision.md and workflows.md.
-
-### FU-37: Export AI usage and costs per case as CSV
-
-- **Status:** Open.
-- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open").
-- **Area:** *Usage and costs* (`GET /api/admin/usage`, `frontend/src/pages/AdminUsagePage.tsx`).
-- **Priority:** Medium (firms that pass AI costs on to clients need it).
-- **Today:** the page shows the totals, the day chart, the costs by purpose, user and case (the 100 most expensive
-  cases) and the last 50 calls; the only CSV export of the admin console is the audit log's
-  (`GET /api/admin/audit/export.csv`). An administrator who bills AI costs per matter copies the numbers by hand.
-- **Why it matters:** law firms bill per matter; AI costs per case and month are a billing line.
-- **Proposal:** `GET /api/admin/usage/export.csv?from=&to=` (the period picker's range), one row per AI call with the
-  day, case number and title, client, user, feature, model, batch or not, tokens and `cost_usd`, amounts in US$ as
-  everywhere in exports; optionally a summary per case. UTF-8 with BOM like the audit export, the same rate limit,
-  and an audit event for the export. An *Export CSV* link on the page, as on the audit log.
-- **Size:** Small.
-- **How to check it once done:** backend tests (admin only, another firm's rows absent, a deleted case, US$
-  amounts), a Vitest case for the link.
-- **Where it is referenced:** this file only.
 
 ### FU-38: Copy a template
 
@@ -365,6 +346,33 @@ of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stay
 - **Where it is referenced:** this file only.
 
 ## Done
+
+### FU-37: Export AI usage and costs per case as CSV
+
+- **Status:** Done (2026-11-16, pull request #71). `GET /api/admin/usage/export.csv` (administrators only) takes the
+  period parameters of `GET /api/admin/usage` and writes one row per AI call, oldest first: time (UTC), case id,
+  number and title, client, user name and e-mail, purpose and feature, model, batch yes or no, status, the token
+  counts and `cost_usd` (US$, six decimals). It reuses the audit export's machinery (UTF-8 with BOM, CRLF, the formula
+  guard, keyset batches, the 100,000-row cap with `X-Total-Count` and `X-Export-Truncated`), has its own rate limit
+  (30 an hour per user) and is audited `usage.exported` with the period and the row count (new target type
+  `ai_usage`, filter prefix `usage.`). *Export CSV* sits in the usage page's period row (a shared `CsvExportLink`
+  now builds both export links). No per-case summary rows. Checked with the new `test_admin_usage_export.py`,
+  `test_admin_access.py` and the Vitest cases of the usage and audit pages.
+- **Raised:** 2026-11-16, in the scan of the interface by hand (see "Open").
+- **Area:** *Usage and costs* (`GET /api/admin/usage`, `frontend/src/pages/AdminUsagePage.tsx`).
+- **Priority:** Medium (firms that pass AI costs on to clients need it).
+- **Today:** the page shows the totals, the day chart, the costs by purpose, user and case (the 100 most expensive
+  cases) and the last 50 calls; the only CSV export of the admin console is the audit log's
+  (`GET /api/admin/audit/export.csv`). An administrator who bills AI costs per matter copies the numbers by hand.
+- **Why it matters:** law firms bill per matter; AI costs per case and month are a billing line.
+- **Proposal:** `GET /api/admin/usage/export.csv?from=&to=` (the period picker's range), one row per AI call with the
+  day, case number and title, client, user, feature, model, batch or not, tokens and `cost_usd`, amounts in US$ as
+  everywhere in exports; optionally a summary per case. UTF-8 with BOM like the audit export, the same rate limit,
+  and an audit event for the export. An *Export CSV* link on the page, as on the audit log.
+- **Size:** Small.
+- **How to check it once done:** backend tests (admin only, another firm's rows absent, a deleted case, US$
+  amounts), a Vitest case for the link.
+- **Where it is referenced:** this file only.
 
 ### FU-36: Leave possible duplicates out of the AI context
 

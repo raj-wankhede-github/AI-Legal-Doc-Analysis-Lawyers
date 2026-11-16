@@ -9,7 +9,7 @@ import {
   makeAuditEntry,
   makeUsers,
 } from '../../features/admin/__tests__/adminFixtures';
-import { AUDIT_TARGET_TYPES } from '../../features/admin/adminUtils';
+import { AUDIT_ACTION_PREFIXES, AUDIT_TARGET_TYPES } from '../../features/admin/adminUtils';
 import i18n, { ensureLanguageLoaded } from '../../i18n';
 import { pickDay } from '../../test/dates';
 import { errorResponse, installFetchMock, jsonResponse, type FetchMock } from '../../test/fetchMock';
@@ -335,6 +335,18 @@ describe('AdminAuditPage', () => {
       }
     }
     expect(i18n.t('admin:audit.actions.template_deleted', { lng: 'en' })).toBe('Template deleted permanently');
+  });
+
+  it('labels the AI usage export, its target and its action prefix in every interface language (FU-37)', async () => {
+    for (const locale of ['en', 'hu', 'hi', 'mr'] as const) {
+      await ensureLanguageLoaded(locale);
+      expect(i18n.exists('admin:audit.actions.usage_exported', { lng: locale }), locale).toBe(true);
+      expect(i18n.exists('admin:audit.targets.ai_usage', { lng: locale }), locale).toBe(true);
+      expect(i18n.exists('admin:audit.prefixes.usage', { lng: locale }), locale).toBe(true);
+    }
+    expect(AUDIT_TARGET_TYPES).toContain('ai_usage');
+    expect(AUDIT_ACTION_PREFIXES).toContain('usage.');
+    expect(i18n.t('admin:audit.actions.usage_exported', { lng: 'en' })).toBe('AI usage exported');
   });
 
   it('names an account switch, also one made by signing out of the account before', async () => {

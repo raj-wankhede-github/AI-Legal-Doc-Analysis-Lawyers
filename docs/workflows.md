@@ -744,6 +744,7 @@ Sablonok (`/templates`, `/templates/:templateId`).
 | Task | Where | API |
 |---|---|---|
 | See AI spend by day, user, case and purpose, the share of cut-off answers per AI feature, plus the last 50 calls | Usage and costs (default: current month, at most 366 days) | `GET /api/admin/usage?from=&to=` |
+| Export the AI calls of a period for billing per case (one row per call with the case, the user, the tokens and the cost in US$) | Usage and costs → Export CSV (the period shown) | `GET /api/admin/usage/export.csv?from=&to=` (max 100,000 rows; formula-injection safe; audited as `usage.exported`; 30 per hour) |
 | Search the audit log by action prefix, actor and date range | Audit log | `GET /api/admin/audit` |
 | Export the audit log for an auditor or a GDPR request | Audit log → CSV | `GET /api/admin/audit/export.csv` (max 100,000 rows; formula-injection safe; audited as `audit.exported`; 30 per hour) |
 

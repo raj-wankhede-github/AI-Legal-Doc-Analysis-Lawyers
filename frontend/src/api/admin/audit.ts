@@ -5,8 +5,9 @@
  * {@link downloadAuditCsv} so errors (rate limit, expired session) are reported in the UI.
  */
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { api, apiFetch, buildQuery, parseContentDispositionFilename, type QueryParams } from '../client';
+import { api, buildQuery, type QueryParams } from '../client';
 import type { Id, IsoDate, IsoDateTime, Paginated, UserRef } from '../types';
+import { downloadCsvExport, type CsvExportResult } from './csvExport';
 import { adminKeys } from './keys';
 
 export interface AuditEntry {
@@ -35,12 +36,7 @@ export interface AuditQuery extends AuditFilters {
   offset: number;
 }
 
-export interface AuditExportResult {
-  /** True when the server capped the export (`X-Export-Truncated: true`). */
-  truncated: boolean;
-  /** Number of matching rows reported by the server (`X-Total-Count`), when present. */
-  total: number | null;
-}
+export type AuditExportResult = CsvExportResult;
 
 export const AUDIT_EXPORT_PATH = '/api/admin/audit/export.csv';
 
@@ -69,20 +65,7 @@ export async function downloadAuditCsv(
   filters: AuditFilters,
   save: (blob: Blob, filename: string) => void,
 ): Promise<AuditExportResult> {
-  const response = await apiFetch(AUDIT_EXPORT_PATH, {
-    method: 'GET',
-    query: auditFilterParams(filters),
-    timeoutMs: 0,
-  });
-  const blob = await response.blob();
-  const filename =
-    parseContentDispositionFilename(response.headers.get('Content-Disposition')) ?? 'verdictum-audit.csv';
-  save(blob, filename.toLowerCase().endsWith('.csv') ? filename : `${filename}.csv`);
-  const totalHeader = Number(response.headers.get('X-Total-Count'));
-  return {
-    truncated: response.headers.get('X-Export-Truncated') === 'true',
-    total: Number.isFinite(totalHeader) && response.headers.has('X-Total-Count') ? totalHeader : null,
-  };
+  return downloadCsvExport(AUDIT_EXPORT_PATH, auditFilterParams(filters), 'verdictum-audit.csv', save);
 }
 
 export function useAuditLog(query: AuditQuery | null) {

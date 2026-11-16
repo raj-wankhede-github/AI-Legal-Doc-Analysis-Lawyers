@@ -297,7 +297,7 @@ account for the whole browser ([ADR 0017](adr/0017-multiple-signed-in-accounts-p
 | Client IP only from trusted proxy headers | `security/request_info.py` | `test_deps.py::test_client_ip_ignores_forwarded_for_unless_trusted`, `::test_user_agent_is_sanitised` |
 | Log and audit redaction | `logging.py`, `services/audit.py` | `test_core.py::test_json_formatter_includes_request_id_and_redacts_secrets`, `::test_sensitive_key_detection`, `test_audit.py::test_sensitive_details_are_redacted_and_truncated` |
 | Third-party error messages never stored or shown | `jobs.py` | `test_jobs.py::test_non_retryable_failure_hides_third_party_messages`, `test_analysis_job.py::test_unexpected_errors_fail_the_run_without_leaking_details` |
-| CSV formula injection neutralised in the audit export | `services/admin/audit.py` | `test_admin_audit.py::test_csv_export_neutralizes_formulas`, `::test_csv_export_is_audited_and_excludes_its_own_event` |
+| CSV formula injection neutralised in the audit and AI usage exports | `services/admin/audit.py`, `services/admin/usage.py` | `test_admin_audit.py::test_csv_export_neutralizes_formulas`, `::test_csv_export_is_audited_and_excludes_its_own_event`, `test_admin_usage_export.py::test_export_neutralizes_formulas`, `::test_export_never_shows_another_firms_rows_users_or_cases` |
 | Template placeholders: allow-list, single pass, no evaluation | `services/templates.py` | `test_templates_render.py::test_unknown_placeholders_are_never_evaluated`, `::test_replacement_values_are_not_rescanned`, `::test_pathological_input_is_linear_and_safe` |
 | DOCX exports write untrusted text as plain runs; no e-mails in metadata | `services/docx_export.py` (drafts), `services/docx_export_results.py` (analysis runs, questions and answers) | `test_docx_export.py::test_untrusted_text_is_literal_and_xml_safe`, `::test_core_properties_carry_no_email_addresses`; `test_docx_export_results.py::test_untrusted_text_is_literal_and_xml_safe`, `::test_core_properties_carry_no_email_addresses` |
 | Search snippets are plain text | `services/search.py` | `test_search_service.py::test_snippet_contains_no_markup_and_html_is_literal` |
@@ -675,7 +675,7 @@ only from the case role.
 | Create, replace, deactivate or permanently delete templates (the last only while no draft uses one) | `POST/PUT/DELETE /api/templates…` | Yes | No (403) | No (403) |
 | Directory, taxonomy, meta | `GET /api/users/directory`, `/api/taxonomy`, `/api/meta` | Yes | Yes | Yes |
 | Own account (profile, password, MFA, sessions) | `/api/auth/*` | Yes | Yes | Yes |
-| Admin console: users, invitations, settings and budget, usage, audit and CSV, jobs and retry, taxonomy | `/api/admin/*` | Yes | No (403) | No (403) |
+| Admin console: users, invitations, settings and budget, usage and its CSV, audit and CSV, jobs and retry, taxonomy | `/api/admin/*` | Yes | No (403) | No (403) |
 
 The SPA mirrors these rules (`frontend/src/router.tsx`, `RequireRole`, `RoleGate`). The `/admin/*` screens
 are wrapped in `RequireRole(['admin'])`. The template pages are open to every firm user but switch to a
@@ -947,7 +947,7 @@ behaviour was exercised through the offline demo provider and fake clients.
 | Audit details | Case titles (`case.created`, `case.deleted`), document filenames (`document.uploaded`, `document.downloaded`, `document.deleted`, `document.language_changed`), the invited e-mail (`user.invited`) | `audit_events.details` |
 | Case content | Anything in uploaded documents: possibly special-category data (GDPR Art. 9) or data on criminal offences (Art. 10) | Encrypted blobs; extracted text in `document_pages` and `chunks` |
 | AI-derived content | Analyses, Q&A, drafts | `analysis_runs`, `qa_exchanges`, `draft_versions` |
-| Usage | User id, case id, tokens, cost per AI call | `ai_usage` |
+| Usage | User id, case id, tokens, cost per AI call; the administrators' CSV export of a period adds the user's name and e-mail and the case's title, reference number and client | `ai_usage`; the downloaded file |
 
 ### Data minimisation in the design
 
@@ -1105,12 +1105,15 @@ items, depth 4). Recorded actions:
 | Users and invitations | `user.created` (CLI), `user.updated`, `user.deactivated`, `user.reactivated`, `user.mfa_reset`, `user.unlocked`, `user.invited`, `invitation.accepted`, `invitation.revoked`, `invitation.expired` (since 2026-11-05, the CLI testing aid `expire-invitation`, no actor), `user.lock_expired` (since 2026-11-12, the CLI testing aid `expire-lock`, no actor: `{failed_count, via: "cli"}`) |
 | Cases and documents | `case.created`, `case.updated`, `case.deleted`, `case.member.added`, `case.member.updated`, `case.member.removed`, `document.uploaded`, `document.downloaded`, `document.deleted`, `document.language_changed` |
 | AI and drafting | `analysis.requested`, `analysis.exported`, `qa.asked`, `qa.exported`, `draft.created`, `draft.revised`, `draft.edited`, `draft.updated`, `draft.status_changed`, `draft.exported`, `draft.deleted` |
-| Administration | `settings.updated`, `firm.legal_profile_changed`, `firm.defaults_installed`, `firm.ai_model_settings_changed`, `firm.ai_batch_drafting_changed`, `taxonomy.created`, `taxonomy.updated`, `template.created`, `template.updated`, `template.deleted` (since 2026-11-12, the permanent delete of a template no draft uses: name, language, starter flag, version), `job.retried`, `audit.exported` |
+| Administration | `settings.updated`, `firm.legal_profile_changed`, `firm.defaults_installed`, `firm.ai_model_settings_changed`, `firm.ai_batch_drafting_changed`, `taxonomy.created`, `taxonomy.updated`, `template.created`, `template.updated`, `template.deleted` (since 2026-11-12, the permanent delete of a template no draft uses: name, language, starter flag, version), `job.retried`, `audit.exported`, `usage.exported` (since 2026-11-16: the period and the number of rows) |
 | System | `firm.ai_budget_threshold_reached` (no actor): the firm first reached 90% or 100% of its monthly AI budget in a UTC month; once per threshold and month |
 
 Admins can filter the log (`GET /api/admin/audit`) and export it as CSV
 (`GET /api/admin/audit/export.csv`). The export is capped at 100 000 rows, neutralises formulas, is limited to
-30 per hour and is itself audited.
+30 per hour and is itself audited. The AI calls of a period are exported the same way
+(`GET /api/admin/usage/export.csv`, since 2026-11-16): one row per call with the case's reference number, title and
+client and the user's name and e-mail, looked up in the admin's firm only; capped at 100 000 rows, formulas
+neutralised, 30 exports per admin per hour in a bucket of its own, audited as `usage.exported`.
 
 **Append-only on PostgreSQL:** the trigger `audit_events_append_only` rejects UPDATE/DELETE, and
 `audit_events_no_truncate` rejects TRUNCATE (SQLSTATE 42501), for the owner role too, as long as the triggers

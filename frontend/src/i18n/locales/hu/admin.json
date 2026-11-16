@@ -114,6 +114,11 @@
     "title": "Használat és költségek",
     "subtitle": "MI-használat, tokenek és költségek áttekintése",
     "load_error": "A használati adatokat nem sikerült betölteni.",
+    "export": "CSV exportálás",
+    "export_hint": "A kiválasztott időszak minden MI-hívásának letöltése CSV-fájlként, az üggyel, a felhasználóval, a tokenekkel és a költséggel (USD) együtt (legfeljebb 100 000 sor). Az exportálás is naplózásra kerül.",
+    "export_done": "Az MI-használat CSV-fájlja letöltve.",
+    "export_truncated": "Az export elérte a 100 000 soros korlátot, ezért nem tartalmaz minden hívást. Válasszon rövidebb időszakot.",
+    "export_failed": "A CSV-exportálás nem sikerült",
     "period": {
       "label": "Időszak",
       "this_month": "Ez a hónap",
@@ -275,7 +280,8 @@
       "invitation": "Meghívók",
       "job": "Háttérfeladatok",
       "taxonomy": "Kategóriák",
-      "audit": "Naplóexport"
+      "audit": "Naplóexport",
+      "usage": "MI-használat exportja"
     },
     "export": "CSV exportálás",
     "export_hint": "A szűrt napló letöltése CSV-fájlként (legfeljebb 100 000 sor). Az exportálás is naplózásra kerül.",
@@ -364,9 +370,11 @@
       "taxonomy_created": "Kategória létrehozva",
       "taxonomy_updated": "Kategória módosítva",
       "audit_exported": "Napló exportálva",
+      "usage_exported": "MI-használat exportálva",
       "seed_completed": "Demóadatok betöltve"
     },
     "targets": {
+      "ai_usage": "MI-használat",
       "analysis_run": "Elemzés",
       "audit_log": "Napló",
       "case": "Ügy",

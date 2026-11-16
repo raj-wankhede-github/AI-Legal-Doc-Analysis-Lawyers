@@ -114,6 +114,11 @@
     "title": "Usage and costs",
     "subtitle": "Overview of AI usage, tokens and costs",
     "load_error": "The usage data could not be loaded.",
+    "export": "Export CSV",
+    "export_hint": "Download every AI call of the selected period as a CSV file, with its case, user, tokens and cost in USD (at most 100,000 rows). Exports are audited too.",
+    "export_done": "The AI usage CSV was downloaded.",
+    "export_truncated": "The export reached the 100,000 row limit and does not contain every call. Choose a shorter period.",
+    "export_failed": "The CSV export failed",
     "period": {
       "label": "Period",
       "this_month": "This month",
@@ -275,7 +280,8 @@
       "invitation": "Invitations",
       "job": "Background jobs",
       "taxonomy": "Categories",
-      "audit": "Log export"
+      "audit": "Log export",
+      "usage": "AI usage export"
     },
     "export": "Export CSV",
     "export_hint": "Download the filtered log as a CSV file (at most 100,000 rows). Exports are audited too.",
@@ -364,9 +370,11 @@
       "taxonomy_created": "Category created",
       "taxonomy_updated": "Category updated",
       "audit_exported": "Audit log exported",
+      "usage_exported": "AI usage exported",
       "seed_completed": "Demo data loaded"
     },
     "targets": {
+      "ai_usage": "AI usage",
       "analysis_run": "Analysis run",
       "audit_log": "Audit log",
       "case": "Case",

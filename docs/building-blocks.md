@@ -228,8 +228,8 @@ flowchart TD
 | `/cases/:caseId/drafts/:draftId` | `DraftEditorPage` | `drafts/DraftEditor` with `ReviewPanel`, `RevisionBox`, `VersionHistory`, `VersionDiffModal`, `DraftStatusControl` | `api/drafts.ts` |
 | `/templates`, `/templates/:templateId` | `TemplatesPage`, `TemplateEditorPage` | `templates/TemplatesTable`, `TaxonomySelect`, `TemplateForm`, `TemplateView` | `api/templates.ts` |
 | `/admin/users` | `AdminUsersPage` | `admin/UsersPanel`, `admin/InvitationsPanel` | `api/admin/users.ts` |
-| `/admin/usage` | `AdminUsagePage` | `admin/UsageSummary`, `UsageCharts`, `UsageTables`, `UsagePeriodPicker` | `api/admin/usage.ts` |
-| `/admin/audit` | `AdminAuditPage` | `admin/AuditTable`, `AuditFiltersBar`, `AuditExportLink` | `api/admin/audit.ts` |
+| `/admin/usage` | `AdminUsagePage` | `admin/UsageSummary`, `UsageCharts`, `UsageTables`, `UsagePeriodPicker`, `UsageExportLink` (on `CsvExportLink`) | `api/admin/usage.ts`, `csvExport.ts` |
+| `/admin/audit` | `AdminAuditPage` | `admin/AuditTable`, `AuditFiltersBar`, `AuditExportLink` (on `CsvExportLink`) | `api/admin/audit.ts`, `csvExport.ts` |
 | `/admin/jobs` | `AdminJobsPage` | `admin/JobsTable` | `api/admin/jobs.ts` |
 | `/admin/settings` | `AdminSettingsPage` | `admin/FirmSettingsCard`, `admin/AiModelSettingsCard`, `admin/TaxonomyManager` | `api/admin/settings.ts`, `aiSettings.ts`, `taxonomy.ts` |
 | `/account/security` | `AccountSecurityPage` | `account/ProfileCard`, `ChangePasswordCard`, `MfaCard`, `SessionsCard` | `api/auth.ts` |

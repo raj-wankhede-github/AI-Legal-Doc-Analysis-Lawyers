@@ -757,11 +757,12 @@ The full index, with a reading order for each audience, is [docs/README.md](docs
 - **AI features.** Guided analysis (facts, issues, evidence); Q&A with citations; templates, section-based
   drafting, revision, versions and DOCX export.
 - **Administration.** Users, invitations, firm settings (including the Claude model and effort per AI feature,
-  visible to administrators only) and taxonomy, usage and costs, the audit log with CSV export, the job monitor
-  with retry. When the firm's monthly AI budget is nearly or fully used, administrators see a notice on every
-  page (2026-10-30), and the moment 90% and 100% are first reached in a month is audited and e-mailed to them
-  (2026-11-02; e-mail over SMTP, off unless configured). Batch drafting at half price through the Message Batches
-  API, switched on by the firm's administrator, with an e-mail to the lawyer when the draft is ready (2026-11-03).
+  visible to administrators only) and taxonomy, usage and costs with a CSV export of the AI calls of a period (in
+  US$, 2026-11-16), the audit log with CSV export, the job monitor with retry. When the firm's monthly AI budget is
+  nearly or fully used, administrators see a notice on every page (2026-10-30), and the moment 90% and 100% are
+  first reached in a month is audited and e-mailed to them (2026-11-02; e-mail over SMTP, off unless configured).
+  Batch drafting at half price through the Message Batches API, switched on by the firm's administrator, with an
+  e-mail to the lawyer when the draft is ready (2026-11-03).
 - **Frontend.** All screens, in English (the default) and Hungarian, plus Hindi and Marathi as machine
   translations awaiting native review (marked *MT* in the language dropdown).
 - **Delivery.** The Alembic migrations (`0001_initial` with PostgreSQL RLS, `0002` for legal profiles and

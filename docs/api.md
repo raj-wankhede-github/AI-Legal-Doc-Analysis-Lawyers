@@ -231,6 +231,7 @@ Rate limits use fixed windows stored in the database (`backend/verdictum/securit
 | `invite-accept:ip` | 10 per 15 min | client IP | `POST /invitations/{token}/accept` | `rate_limited` |
 | `invite-create:user` | 30 per hour | admin | `POST /admin/invitations` | `rate_limited` |
 | `audit-export:user` | 30 per hour | admin | `GET /admin/audit/export.csv` | `rate_limited` |
+| `usage-export:user` | 30 per hour | admin | `GET /admin/usage/export.csv` | `rate_limited` |
 
 `too_many_attempts` is reserved for the sign-in path (login, MFA verification). The SPA words it as a temporary account lock, which matches the per-account lockout and, on purpose, the login limits that must not reveal whether an account exists. Invitation acceptance (no account exists yet) and the limits of the signed-in account actions (password change, MFA setup, enable and disable) lock nothing, so they answer `rate_limited`. The SPA shows `Retry-After` as a duration in the UI language, rounded up: seconds under a minute, minutes under 90 minutes, then hours ("try again in 15 minutes").
 
@@ -1074,6 +1075,7 @@ Router: `backend/verdictum/api/admin.py` · Service: `backend/verdictum/services
 | GET | `/api/admin/ai-settings` | — | — | 200 |
 | PATCH | `/api/admin/ai-settings` | yes | — | 200 |
 | GET | `/api/admin/usage` | — | — | 200 |
+| GET | `/api/admin/usage/export.csv` | — | `usage-export:user` | 200 |
 | GET | `/api/admin/audit` | — | — | 200 |
 | GET | `/api/admin/audit/export.csv` | — | `audit-export:user` | 200 |
 | GET | `/api/admin/jobs` | — | — | 200 |
@@ -1154,6 +1156,12 @@ The Claude model and effort of each AI feature for the whole firm (`backend/verd
   - **Period:** inclusive UTC days. The default is the current UTC month. With only `from`, the period runs to the end of that month; with only `to`, it starts on the first of that month. The maximum is 366 days.
   - **Returns:** `{period, totals, budget {monthly_usd, spent_this_month_usd, remaining_usd, exceeded}, by_day, by_user, by_case (top 100), by_purpose, by_feature, recent (last 50 calls)}`. `by_feature` (since 2026-11-02) lists `{feature, runs, truncated}` per AI feature (`analysis`, `draft`, `revise`, `qa`, `ocr`, in that order; only features with calls in the period): `truncated` counts the calls cut off at the feature's output cap (status `truncated`). Each call of `recent` carries `batch` (since 2026-11-03): `true` for a call through the Message Batches API (batch drafting), whose `cost_usd` is already the halved price and whose `latency_ms` is the time from submission to result.
   - **Errors:** `422 invalid_period`.
+- **`GET /admin/usage/export.csv?from=YYYY-MM-DD&to=YYYY-MM-DD`** (since 2026-11-16, [FU-37](follow-ups.md#fu-37-export-ai-usage-and-costs-per-case-as-csv))
+  - **Period:** as for `GET /admin/usage`; the usage page sends the period it shows.
+  - **Returns:** a streamed UTF-8 CSV (with BOM, CRLF line ends), one row per AI call of the period, oldest first, of at most 100,000 rows, as of the moment of the request, named `verdictum-ai-usage-YYYYMMDD-YYYYMMDD.csv` after the period. Columns: `created_at` (UTC, ISO 8601), `case_id, case_reference_no, case_title, client_name, user_name, user_email, purpose, feature` (`analysis`, `draft`, `revise`, `qa` or `ocr`), `model, batch` (`yes` for a call through the Message Batches API, else `no`), `status, input_tokens, output_tokens, cache_read_input_tokens, cache_creation_input_tokens, cost_usd`. `cost_usd` is in US$ with six decimals and a dot, in every interface language (the page's rupee display is not exported). The case and the user are looked up in the caller's firm: a call without a case, or of a deleted case, leaves the case cells empty and keeps its cost. Headers: `X-Total-Count` (all calls of the period) and `X-Export-Truncated` (`true` when more than 100,000 matched).
+  - **Safety:** cells a spreadsheet would evaluate as a formula are prefixed with `'`.
+  - **Errors:** `422 invalid_period` (nothing is exported or audited), `429 rate_limited` (`usage-export:user`).
+  - **Audit:** `usage.exported` with `{period: {from, to}, rows}`.
 
 **Audit log**
 
@@ -1371,7 +1379,7 @@ The audit log is append-only. The API has no update or delete endpoint, and on P
 | Documents | `document.uploaded`, `document.downloaded`, `document.deleted`, `document.language_changed` |
 | AI features | `analysis.requested`, `analysis.exported`, `qa.asked`, `qa.exported` |
 | Drafting | `template.created`, `template.updated`, `template.deleted`, `draft.created`, `draft.revised`, `draft.edited`, `draft.updated`, `draft.status_changed`, `draft.exported`, `draft.deleted` |
-| Administration | `settings.updated`, `firm.legal_profile_changed`, `firm.defaults_installed`, `firm.ai_model_settings_changed`, `firm.ai_batch_drafting_changed`, `taxonomy.created`, `taxonomy.updated`, `job.retried`, `audit.exported` |
+| Administration | `settings.updated`, `firm.legal_profile_changed`, `firm.defaults_installed`, `firm.ai_model_settings_changed`, `firm.ai_batch_drafting_changed`, `taxonomy.created`, `taxonomy.updated`, `job.retried`, `audit.exported`, `usage.exported` |
 | System (no actor) | `firm.ai_budget_threshold_reached` |
 
 The language, legal-profile, AI-model and AI-budget actions and their `details`:
@@ -1444,7 +1452,7 @@ All tests live in `backend/tests/`. See [Testing](testing.md) for how to run the
 | Analysis | `test_analysis_api.py`, `test_analysis_job.py`, `test_docx_export_results.py` (Word export) |
 | Q&A | `test_qa_api.py`, `test_qa_citations.py`, `test_docx_export_results.py` (Word export) |
 | Templates and drafts | `test_templates_api.py`, `test_drafts_api.py`, `test_drafts_lifecycle.py`, `test_drafts_jobs.py`, `test_docx_export.py` |
-| Administration | `test_admin_access.py`, `test_admin_users.py`, `test_admin_settings.py`, `test_admin_ai_settings.py`, `test_admin_usage.py`, `test_admin_audit.py`, `test_admin_jobs.py` (shared fixtures in `test_admin_support.py`) |
+| Administration | `test_admin_access.py`, `test_admin_users.py`, `test_admin_settings.py`, `test_admin_ai_settings.py`, `test_admin_usage.py`, `test_admin_usage_export.py`, `test_admin_audit.py`, `test_admin_jobs.py` (shared fixtures in `test_admin_support.py`) |
 | Legal profiles: switch, default installation, idempotence, tenant guard | `test_admin_settings.py`, `test_legal_profiles.py`, `test_postgres_profiles.py` (marked `postgres`: the CLI and a concurrent switch plus install as the RLS-bound application role) |
 | Job queue (claim, retry with backoff, stale locks, the lock heartbeat during long AI calls) | `test_jobs.py`, `test_postgres_job_heartbeat.py` (marked `postgres`) |
 | Audit log records and redaction | `test_audit.py` |

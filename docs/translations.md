@@ -59,11 +59,11 @@ Update the two right-hand columns when a reviewer signs off a namespace (section
 | `qa` | 40 | questions and answers, example questions | MT, review pending | MT, review pending |
 | `drafts` | 193 | drafting, versions, review, revision, comparison, batch mode | MT, review pending | MT, review pending |
 | `templates` | 104 | templates, sections, placeholders, starter templates | MT, review pending | MT, review pending |
-| `admin` | 486 | users, invitations, usage (with the cut-off answers per AI feature and the batch calls), budget notice, audit log (with the AI budget alert, the account switch, new recovery codes, the expired invitation, the ended sign-in lock and the hearing diary), jobs (with the job that no longer exists and the hearing reminder), settings, AI model and effort per feature (with the output cap hint), batch drafting, categories | MT, review pending | MT, review pending |
+| `admin` | 494 | users, invitations, usage (with the cut-off answers per AI feature and the batch calls), budget notice, audit log (with the AI budget alert, the account switch, new recovery codes, the expired invitation, the ended sign-in lock and the hearing diary), jobs (with the job that no longer exists and the hearing reminder), settings, AI model and effort per feature (with the output cap hint), batch drafting, categories | MT, review pending | MT, review pending |
 | `account` | 90 | profile, password, two-step verification (with new recovery codes), sessions | MT, review pending | MT, review pending |
-| **Total** | **1,722** | | | |
+| **Total** | **1,730** | | | |
 
-The 1,722 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
+The 1,730 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
 languages (DESIGN Appendix B), minus `common:languages.coming_soon`, which was removed once Hindi and Marathi became
 selectable, plus `admin:usage.recent.illustrative_model` (2026-10-21: the *illustrative* label of the demo usage rows in
 the UI language), plus 14 keys from the 2026-10-27 UI audit (`auth:logout_failed`, `account:mfa.recovery_file_name`,
@@ -113,6 +113,12 @@ description of a source chip), plus `account:profile.email_hint_admin` of 2026-1
 of administrators), plus 8 keys of the Word export of analysis runs and of the questions and answers of 2026-11-16 (FU-34: `analysis:actions.export_docx` and `export_hint`, `qa:export_docx`, `export_hint` and `copy_answer`, `admin:audit.actions.analysis_exported` and `qa_exported`, and `errors:analysis_not_succeeded`), plus the 6 `cases:document_search.*` keys of the search across one's cases (2026-11-16, FU-35), plus the 6 `cases:document_search.*` keys of the search across one's cases (2026-11-16, FU-35), plus `common:ai_context.duplicates_left_out` (2026-11-16, FU-36: possible duplicates left out of AI work). Both translations were machine-written on 2026-10-20 (Hindi by WP2a, Marathi by WP2b); the strings
 changed on 2026-10-21 for the English default (placeholder examples, missing-data marker hints, the illustrative label)
 were machine-written that day, and so were the Hindi and Marathi texts of the 2026-10-27 keys, of
+
+keys, listed below), plus 8 keys of the AI usage CSV export of 2026-11-16 (FU-37: the 5 `admin:usage.export*` keys of
+the link, `admin:audit.actions.usage_exported`, `admin:audit.prefixes.usage` and `admin:audit.targets.ai_usage`). Both
+translations were machine-written on 2026-10-20 (Hindi by WP2a, Marathi by WP2b); the strings changed on 2026-10-21
+for the English default (placeholder examples, missing-data marker hints, the illustrative label) were machine-written
+that day, and so were the Hindi and Marathi texts of the 2026-10-27 keys, of
 `drafts:review.deleted_sources` (2026-10-28; native review pending, like the rest) and of the reworded
 `errors:alert.retry_after` (now a duration such as "15 minutes" instead of seconds), `errors:rate_limited` (no longer
 "wait a moment", which the named wait could contradict) and `documents:search.placeholder` (the en, hi and mr texts for
@@ -283,6 +289,17 @@ keeps the Latin letters (CNR संख्या, CNR क्रमांक, *CNR
 विरोधी पक्ष के अधिवक्ता and विरुद्ध पक्षाचे वकील, from *opposing party* and *advocate* of §4.1; *case diary* मामले की डायरी and
 प्रकरणाची दैनंदिनी (verify). Counts are phrased without plural forms (`hearings: {{count}}`, `+{{count}} more`), as
 elsewhere. Sentences end with the danda in Hindi and the full stop in Marathi.
+
+The Hindi and Marathi texts of the 8 keys of the AI usage CSV export of 2026-11-16
+([FU-37](follow-ups.md#fu-37-export-ai-usage-and-costs-per-case-as-csv)) are machine-written, **native review
+pending**; the Hungarian ones were written with the English ones and use *MI*, never *AI*. They follow the audit
+log's export texts (`admin:audit.export*`): *Export CSV* is "CSV निर्यात करें" (Hindi), "CSV निर्यात करा" (Marathi)
+and "CSV exportálás" (Hungarian); an AI *call* is कॉल in both, as in `admin:usage.recent.*`, and *hívás* in
+Hungarian; the hint names the currency USD, as the budget field does, because the file holds US$ amounts in every
+interface language. For example `admin:usage.export_done` Hindi "AI उपयोग की CSV फ़ाइल डाउनलोड हो गई।", Marathi "AI
+वापराची CSV फाइल डाउनलोड झाली.", Hungarian "Az MI-használat CSV-fájlja letöltve."; the audit label
+`admin:audit.actions.usage_exported` ("AI usage exported", without a sentence end) Hindi "AI उपयोग निर्यात किया
+गया", Marathi "AI वापर निर्यात केला", Hungarian "MI-használat exportálva".
 
 **Texts outside the interface bundles: the hearing reminder e-mail and the calendar files.** The e-mail the worker
 sends the evening before a hearing (2026-11-16, India profile) is written in each member's interface language from
