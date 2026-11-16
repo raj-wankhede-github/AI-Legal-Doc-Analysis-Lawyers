@@ -190,7 +190,8 @@ request #65); FU-28 stays open for Safari on macOS, and FU-47 for the automatic 
   claims), `test_migrations.py` (offline SQL, SQLite round trip, PostgreSQL downgrade of `0011`) and
   `test_postgres_rls.py` (the morning pass as the application role), and Vitest
   (`HearingReminderSettingsCard.test.tsx`, `AccountSecurityPage.test.tsx`); journey 51 gained the morning e-mail and a
-  read-only look at both cards (written without a stack, not run yet).
+  read-only look at both cards, and passed on the Docker stack on 2026-11-17 with the other journey tests (the e-mails in a
+  mail catcher).
 - **Raised:** 2026-11-16, the owner's answer on FU-46.
 - **Area:** hearing reminders (`backend/verdictum/services/hearing_reminders.py`,
   `services/admin/hearing_reminders.py`), *Admin › Settings*, *Account security*.
@@ -230,8 +231,8 @@ request #65); FU-28 stays open for Safari on macOS, and FU-47 for the automatic 
   (offline SQL, the SQLite round trip with the backfill, and a PostgreSQL downgrade test that runs the migration as a
   schema owner without `BYPASSRLS`), `test_postgres_rls.py`, and Vitest (`HearingsTab.test.tsx`,
   `CalendarPage.test.tsx`, `labelInName.test.ts`); journey 51 gained the clerk adding the case to their own calendar
-  (written without a stack, not run yet), and the Indian screenshots 14 and 15 still show the screens before this change
-  ([testing.md §13](testing.md#13-gaps-and-next-steps)).
+  and passed on the Docker stack on 2026-11-17, and the Indian screenshots 14 and 15 (English, the Hindi 15 and the
+  Marathi 14) were captured anew the same day.
 - **Raised:** 2026-11-16, the owner's answer on FU-48.
 - **Area:** the hearing diary of the India profile: the calendar, the `.ics` file of upcoming hearings, the subscription
   link and the reminders (`backend/verdictum/services/hearings.py`, `api/hearings.py`, `services/hearing_reminders.py`,

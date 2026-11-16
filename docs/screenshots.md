@@ -4,11 +4,12 @@ This page has three screenshot galleries of Verdictum v0.1.0: two of the Hungari
 its interface languages, and one of the Indian demo firm:
 
 - **[English interface (default)](#english-interface-default)**: 26 screenshots in `docs/images/screenshots-en/`,
-  captured on 2026-10-28 (24 to 26, switching between accounts, on 2026-11-04). English is the default language
-  of the sign-in page and of new user accounts.
-- **[Indian demo firm (India legal profile)](#indian-demo-firm-india-legal-profile)**: 19 screenshots in
-  `docs/images/screenshots-in/`, captured on 2026-10-28: the full set of 13 with the English interface, and
-  three each with the Hindi and the Marathi interface. The case has English, Hindi and Marathi documents.
+  captured on 2026-11-17 (first on 2026-10-28; 24 to 26, switching between accounts, were added on 2026-11-04). English
+  is the default language of the sign-in page and of new user accounts.
+- **[Indian demo firm (India legal profile)](#indian-demo-firm-india-legal-profile)**: 23 screenshots in
+  `docs/images/screenshots-in/`: the full set of 15 with the English interface, captured on 2026-11-17, and four
+  each with the Hindi and the Marathi interface (the calendar in Hindi and the hearings in Marathi captured on
+  2026-11-17, the others on 2026-10-28). The case has English, Hindi and Marathi documents.
 - **[Hungarian interface (Magyar)](#hungarian-interface-magyar)**: 22 screenshots in `docs/images/screenshots/`.
   Every screen is fully translated into Hungarian. A user switches with the language dropdown, and the choice
   is saved on the user's account and on the device. **This set was captured before the language dropdown
@@ -23,40 +24,41 @@ Hindi and Marathi interface.
 The English and Hungarian galleries follow the order a lawyer works through a case: sign in, open a case, add
 documents, run the guided analysis, ask questions, draft, then the templates, administration and account pages.
 The Indian gallery follows the same order with fewer screens. The [project README](../README.md#screenshots)
-shows a selection with only English text: the English sign-in page and five screens of the Indian demo firm's
-English case.
+shows a selection with only English text: the English sign-in page and seven screens of the Indian demo firm's
+English case, the hearing diary and the calendar among them.
 
-**How they were made.** The English set was captured on 2026-10-28, the Hungarian set on 2026-10-19, both from
-the local Docker Compose stack (PostgreSQL 17, the API and worker with Tesseract OCR, Caddy on
-`http://localhost:8080`, the local evaluation profile of `.env.example`). Playwright signed in through the real
-login form in Chromium at 1440 px wide and captured each screen with `frontend/e2e/screenshots.spec.ts`; some
-images are taller than 900 px to show a whole page or section, and the language menu (23) is a 576 × 196 px crop
-of the header captured at twice the resolution (1152 × 392 px image). The English set was captured from a freshly
-rebuilt and reseeded stack (Playwright 1.64.1 with its Chromium on Windows), the same run as the
-[Indian gallery](#indian-demo-firm-india-legal-profile). The data comes from the demo seed
-(`python -m verdictum.seed`, see [Development §7.1](development.md#71-demo-data)). The signed-in user is
-**Dr. Kovács Anna** (`admin@kovacs-tarsai.example`), the firm's administrator and an owner of the sample case.
+**How they were made.** The English set was captured on 2026-11-17, the Hungarian set on 2026-10-19, both from the local
+Docker Compose stack (PostgreSQL 17, the API and worker with Tesseract OCR, Caddy on a local port, the local evaluation
+profile of `.env.example` with AI vision OCR switched off). Playwright signed in through the real login form in Chromium
+at 1440 px wide and captured each screen with `frontend/e2e/screenshots.spec.ts`; some images are taller than 900 px to
+show a whole page or section, and the language menu (23) is a 576 × 196 px crop of the header captured at twice the
+resolution (1152 × 392 px image). The English set was captured from a freshly rebuilt and reseeded stack (Playwright
+1.64.1 with its Chromium on Windows), the same run as the [Indian gallery](#indian-demo-firm-india-legal-profile). The
+data comes from the demo seed (`python -m verdictum.seed`, see [Development §7.1](development.md#71-demo-data)). The
+signed-in user is **Dr. Kovács Anna** (`admin@kovacs-tarsai.example`), the firm's administrator and an owner of the
+sample case.
 
 Screenshots 24 to 26 ([switching between accounts](#11-switching-between-accounts)) were added on 2026-11-04 with
 the same spec, from the local development stack (a freshly seeded SQLite database, the API with the offline demo
 provider, the Vite dev server on `http://localhost:5173`). They sign in the Indian demo firm's administrator,
 Adv. Meera Deshpande (`admin@deshpande-advocates.example`), as a second account; 25 is a 576 × 380 px crop of the
-header captured at twice the resolution (1152 × 760 px image).
+header captured at twice the resolution (1152 × 760 px image). Since 2026-11-17 they are captured with the rest of
+the set from the Docker stack.
 
-**Three colours changed after the capture.** On 2026-11-05 three texts got darker colours to reach the contrast
-ratio of WCAG AA ([OB-15](open-bugs.md#ob-15-three-texts-were-below-the-contrast-ratio-of-wcag-aa)), so the
-published images still show the old, lighter ones: *Sign out* and *Sign out of all accounts* in the user menu
-(English 25), the processing method of the current page in the document viewer's page list (English and Hungarian
-06, the Indian 04 and 05 in English and 04 in Marathi), and the author line of the selected version in a draft's
-history (behind the comparison dialog's overlay in English and Hungarian 15). The English and Indian sets take the
-new colours at their next capture; the Hungarian set stays as published.
+**Three colours changed after the first captures.** On 2026-11-05 three texts got darker colours to reach the contrast
+ratio of WCAG AA ([OB-15](open-bugs.md#ob-15-three-texts-were-below-the-contrast-ratio-of-wcag-aa)): *Sign out* and
+*Sign out of all accounts* in the user menu (English 25), the processing method of the current page in the document
+viewer's page list (English and Hungarian 06, the Indian 04 and 05 in English and 04 in Marathi), and the author line of
+the selected version in a draft's history (behind the comparison dialog's overlay in English and Hungarian 15). The
+English set and the Indian English set, captured on 2026-11-17, show the new colours; the Hungarian set and the Marathi
+04, captured earlier, still show the old, lighter ones (the Hungarian set stays as published).
 
-**The user menu's avatar changed after the capture.** Since 2026-11-12 the avatar of the user menu at the top right
-shows a person icon instead of the user's initials
-([OB-16](open-bugs.md#ob-16-the-user-menus-visible-text-starts-with-initials-that-its-accessible-name-leaves-out)),
-so the published images of signed-in pages, in all three sets, still show the initials wherever the header is in the
-picture (*DK* for Dr. Kovács Anna). The English and Indian sets take the icon at their next capture; the Hungarian
-set stays as published.
+**The user menu's avatar changed after the first captures.** Since 2026-11-12 the avatar of the user menu at the top
+right shows a person icon instead of the user's initials
+([OB-16](open-bugs.md#ob-16-the-user-menus-visible-text-starts-with-initials-that-its-accessible-name-leaves-out)). The
+images captured on 2026-11-17 (the English set, the Indian English set, the Hindi 15 and the Marathi 14) show the icon;
+the Hungarian set and the other Hindi and Marathi images, captured earlier, still show the initials wherever the header
+is in the picture (*DK* for Dr. Kovács Anna). The Hungarian set stays as published.
 
 **Only the interface is translated.** In the English and Hungarian sets the case content stays Hungarian,
 because it is the content of a Hungarian case (the Indian gallery has
@@ -161,8 +163,10 @@ header marks the offline demo provider, and the language dropdown next to it sho
 
 #### Case list
 
-The case list with search and a status filter (open, closed, archived, all). The columns are the case title,
-case number, client, case type, procedural stage, the user's own case role, document count and the last change.
+The case list, below the search across the documents of all the user's cases (FU-35): a search by title, number
+or client, a status filter (open, closed, archived, all) and filters by case type and procedural stage (FU-39). The
+columns are the case title, case number, client, case type, procedural stage, the user's own case role, document
+count and the last change; most of them sort.
 The first case shows *Not a member*: a firm administrator sees that the case exists and manages its team, but
 cannot open its content without joining it, and joining is audited.
 
@@ -472,17 +476,18 @@ same file names:
 - `14-hearings.png`: English, Marathi
 - `15-calendar.png`: English, Hindi
 
-**How they were made.** Screenshots 01 to 13 were captured on 2026-10-28; 14 and 15, the hearing diary of the India
-profile, were added to the spec on 2026-11-16
-([FU-45](follow-ups.md#fu-45-a-browser-journey-and-screenshots-of-the-hearing-diary-and-calendar)) and are captured with
-the next run of the set from a freshly seeded stack (the seed dates its hearings around the seed day). The set is made
-with `frontend/e2e/screenshots-in.spec.ts` (`E2E_FIRM=in`; Playwright 1.64.1 with its Chromium on Windows, 1440 px wide,
-browser time zone Asia/Kolkata) from the local Docker Compose stack of the same kind as above, loaded with the demo
-seed: PostgreSQL 17, the API and worker with Tesseract and its Hindi and Marathi models, the offline demo provider, and
-AI vision OCR switched off. Some images are taller than 900 px to show a whole page or section; the language menu (13)
-is a close-up of the header captured at twice the resolution. The signed-in user is **Adv. Meera Deshpande**
-(`admin@deshpande-advocates.example`), the firm's administrator and an owner of the sample case. The three facts above
-apply here too: offline demo mode, fictional data and an illustrative history.
+**How they were made.** The English set, 01 to 15, was captured on 2026-11-17 (14 and 15, the hearing diary of the India
+profile, were added to the spec on 2026-11-16 with
+[FU-45](follow-ups.md#fu-45-a-browser-journey-and-screenshots-of-the-hearing-diary-and-calendar) and show each user's
+own calendar of [FU-50](follow-ups.md#fu-50-each-user-keeps-their-own-calendar-of-hearings)); so were the Hindi 15 and
+the Marathi 14, the other Hindi and Marathi images on 2026-10-28. The seed dates its hearings around the seed day. The
+set is made with `frontend/e2e/screenshots-in.spec.ts` (`E2E_FIRM=in`; Playwright 1.64.1 with its Chromium on Windows,
+1440 px wide, browser time zone Asia/Kolkata) from the local Docker Compose stack of the same kind as above, loaded with
+the demo seed: PostgreSQL 17, the API and worker with Tesseract and its Hindi and Marathi models, the offline demo
+provider, and AI vision OCR switched off. Some images are taller than 900 px to show a whole page or section; the
+language menu (13) is a close-up of the header captured at twice the resolution. The signed-in user is **Adv. Meera
+Deshpande** (`admin@deshpande-advocates.example`), the firm's administrator and an owner of the sample case. The three
+facts above apply here too: offline demo mode, fictional data and an illustrative history.
 
 **Only the interface is translated.** The case content keeps its own language in every set:
 
@@ -504,8 +509,10 @@ language; the Devanagari digits in these screenshots are document text.
 The firm's four open cases: the sample case *DA/2026/0138* (cheque dishonour, five documents), a summary suit
 for the price of the same goods (*DA/2026/0139*), a regular bail application (*DA/2026/0129*) and a consumer
 dispute over a defective car (*DA/2026/0121*). The case type and procedural stage columns show the India
-categories, for example *Cheque dishonour (NI Act s.138)* and *Pre-litigation / legal notice*. The administrator
-is a member of all four cases, as owner or editor.
+categories, for example *Cheque dishonour (NI Act s.138)* and *Pre-litigation / legal notice*, and the *Next
+hearing* column the next hearing of the two cases with a diary. The administrator is a member of all four cases,
+as owner or editor. Above the list is the search across the documents of all the user's cases. At this width the
+table runs past its card and cuts the last column ([OB-28](open-bugs.md#ob-28-at-1440-px-the-case-list-of-an-indian-firm-runs-past-its-card)).
 
 ![Case list of the Indian demo firm with four open cases, their India case types and procedural stages, and the administrator's role in each](images/screenshots-in/en/01-cases-list.png)
 

@@ -60,8 +60,8 @@ Amazon Bedrock in an EU region, or an offline demo provider).
 ## Screenshots
 
 These screenshots show Verdictum with the **English interface and English case content**. They were captured on
-2026-10-28 from the **local Docker stack** (`docker compose`, the local evaluation profile of `.env.example`,
-Caddy on `http://localhost:8080`), freshly loaded with the demo seed. A browser signed in through the real login
+2026-11-17 from the **local Docker stack** (`docker compose`, the local evaluation profile of `.env.example`,
+Caddy on a local port), freshly loaded with the demo seed. A browser signed in through the real login
 form as the administrator of a fictional demo firm, *Deshpande & Associates, Advocates*.
 
 - **Offline demo mode.** No live Claude API call was made. Every AI result shown is the deterministic output of
@@ -82,8 +82,9 @@ can pick another interface language from the dropdown at the top right.
 
 ### Cases
 
-The case list with search and a status filter: each case with its number, client, case type, procedural stage,
-the user's role in it and its document count.
+The case list with a search across the documents of all the user's cases, a status filter and filters by case
+type and procedural stage: each case with its number, client, case type, procedural stage, next hearing, the
+user's role in it and its document count; most columns sort.
 
 ![Case list with four open cases, their clients, case types, procedural stages and roles](docs/images/screenshots-in/en/01-cases-list.png)
 
@@ -113,6 +114,20 @@ deployment switch is off), the two-step verification policy and the monthly AI b
 rupees at a fixed rate (`VERDICTUM_USD_INR_RATE`, default 95.95, verify); costs are stored and billed in US$.
 
 ![Firm settings with the firm name, the legal profile, the default document language, the security policy and the monthly AI budget](docs/images/screenshots-in/en/12-firm-settings-profile.png)
+
+### Hearing diary and calendar (India profile)
+
+Each case of an Indian firm keeps its court details and a hearing diary: every hearing with its purpose and, once
+held, its outcome. A lawyer adds a case to their own calendar (*Add to my calendar*; adding a hearing does it for
+its author), and the other members of the case add it to theirs.
+
+![Hearings tab of a bail application with the case in the user's calendar, the next hearing and the upcoming and past hearings](docs/images/screenshots-in/en/14-hearings.png)
+
+The *Calendar* page shows the hearings of the cases in the user's own calendar by month, with a download for
+Google Calendar, Outlook or a phone and a private subscription link. E-mail reminders go out the evening before
+and on the morning of a hearing, at hours the firm's administrator sets; each user can switch either off.
+
+![Calendar page with the month grid, the hearings of the month by day and the card to subscribe in a calendar app](docs/images/screenshots-in/en/15-calendar.png)
 
 More in [docs/screenshots.md](docs/screenshots.md): documents with OCR, full-text search, questions and answers
 with citations, the draft editor with review flags, version comparison, templates, users, usage and costs, the
@@ -795,7 +810,8 @@ The full index, with a reading order for each audience, is [docs/README.md](docs
   [screenshots](docs/screenshots.md) from the Docker stack: 23 of the English interface and 22 of the Hungarian
   interface. The English set was captured again on 2026-10-27, with the Indian set, after the fixes of the UI
   test campaign, and both again on 2026-10-28 with amounts in rupees and the new file-name wrapping (open bug
-  OB-2).
+  OB-2), and again on 2026-11-17 with the screens added since (the hearing diary and calendar of the India profile among
+  them).
 - **Hindi, Marathi and the India legal profile, phases 1 and 2** (2026-10-20; design and status in
   [docs/design/indic/](docs/design/indic/README.md)). Built on the backend and API, tested with real English, Hindi
   and Marathi documents in the Docker stack:

@@ -955,11 +955,12 @@ nothing.
   Magyar, Hindi and Marathi. It is captured at 2× in its own browser context
   (`newSignedInPage(..., 2)`, a second session of the demo admin that is signed out afterwards), so
   the small crop stays sharp in a gallery. The test checks that Hindi and Marathi are selectable
-  (not `aria-disabled`) and carry the *MT* badge. The committed English set was captured on 2026-10-28
-  (all 23 shots, together with the Indian set); the Hungarian set is from 2026-10-19. Both, and the
-  Indian set, predate the darker colours of 2026-11-05 (OB-15: the sign-out entries in `25`, the current
-  page's method in the viewers, the selected version in `15`) and the person icon of 2026-11-12 in the
-  user menu's avatar (OB-16: they show the initials); see
+  (not `aria-disabled`) and carry the *MT* badge. The committed English set was captured again on 2026-11-17
+  (all 26 shots, together with the Indian English set, from a freshly seeded Docker stack); the Hungarian
+  set is from 2026-10-19. The Hungarian set and the Hindi and Marathi images of 2026-10-28 predate the
+  darker colours of 2026-11-05 (OB-15: the sign-out entries in `25`, the current page's method in the
+  viewers, the selected version in `15`) and the person icon of 2026-11-12 in the user menu's avatar
+  (OB-16: they show the initials); see
   [docs/screenshots.md](../../docs/screenshots.md#screenshots).
 - `24` to `26` (English set only) show switching between signed-in accounts: `24-add-account.png` (the
   *Add another account* page), `25-account-switcher.png` (the open user menu with *Switch account*, a 2×
@@ -968,7 +969,8 @@ nothing.
   keeps it). They share one browser context of their own (`test.describe.serial`; the second account is
   added in `beforeAll`, so `--only 25` works too) and sign out of both accounts at the end. The second account
   is the Indian demo firm's admin, so these three shots need the India demo set of the seed. Added on
-  2026-11-04, captured from the local development stack.
+  2026-11-04, captured from the local development stack; since 2026-11-17 from the Docker stack with
+  the rest of the set.
 - `19` checks the amount format of the UI language (English in rupees, `₹4,797.50` for the demo budget of
   US$50.00 at the default rate; Hungarian `50,00 USD`).
 - Chromium starts with `--lang` and `locale` set to `en-GB` or `hu-HU` (the app's own `Intl`
@@ -1016,11 +1018,12 @@ nothing.
   needed for it. That includes the document viewer's serif page text (`04`, `05`), whose font stack
   lists Noto Sans Devanagari before the generic `serif` since 2026-10-27 (`fontStacks.test.ts`
   checks every stack); the committed shots were captured after that change.
-- The committed set was captured on 2026-10-28 (Playwright 1.64.1, its Chromium on Windows) from the Docker stack with
-  the demo seed; `14` (the *Hearings* tab of the bail application DA/2026/0129) and `15` (the *Calendar* page of the
-  month) were added to the spec on 2026-11-16
-  ([FU-45](../../docs/follow-ups.md#fu-45-a-browser-journey-and-screenshots-of-the-hearing-diary-and-calendar)) and are
-  to be captured with the next run of the set; see
+- The committed English set was captured on 2026-11-17 (Playwright 1.64.1, its Chromium on Windows) from the Docker
+  stack with the demo seed and AI vision OCR switched off, with `14` (the *Hearings* tab of the bail application
+  DA/2026/0129) and `15` (the *Calendar* page of the month), added to the spec on 2026-11-16
+  ([FU-45](../../docs/follow-ups.md#fu-45-a-browser-journey-and-screenshots-of-the-hearing-diary-and-calendar)); so
+  were the Hindi `15` and the Marathi `14`, the other Hindi and Marathi shots on 2026-10-28. The pages' titles are
+  matched exactly, as the *Cases* page also has the heading of the search across cases; see
   [docs/screenshots.md](../../docs/screenshots.md#indian-demo-firm-india-legal-profile).
 - Soft checks follow the seed: five documents with their languages and the OCR badge on the memo
   (`03`), four Q&A exchanges (`09`), starter templates with their language (`10`), the legal
