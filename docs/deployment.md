@@ -220,6 +220,8 @@ so a container started from the image without compose is in production mode too.
 | `VERDICTUM_SMTP_USERNAME` / `VERDICTUM_SMTP_PASSWORD` | unset | empty | Sign-in at the mail server | Set both or neither. The password is a secret: keep it in `.env` only (compose has no default for it); it is never logged |
 | `VERDICTUM_SMTP_FROM` | empty | empty | Sender of every e-mail | Required when a host is set: an address, optionally with a name (`Verdictum <noreply@your.domain.tld>`) |
 | `VERDICTUM_SMTP_TIMEOUT_SECONDS` | `10` | `10` | Time-out of the connection and of each reply | > 0 and ≤ 120. A server that does not answer in time is tried again with the job queue's back-off |
+| `VERDICTUM_HEARING_REMINDERS_ENABLED` | `true` | `true` | E-mail reminders the day before a hearing to the members of its case (India firms only; `services/hearing_reminders.py`) | `true`/`false`. Sent only when e-mail is on (`VERDICTUM_SMTP_HOST`); while off, nothing is queued, so turning it on later still reminds the next day's hearings |
+| `VERDICTUM_HEARING_REMINDER_HOUR` | `18` | `18` | Local hour from which the worker queues the next day's reminders | 0 to 23, in the firm's timezone (Asia/Kolkata). The worker checks about every ten minutes; a hearing added later that evening is still reminded |
 | `VERDICTUM_WORKER_EMBEDDED` | `false` | `"false"` (fixed) | Run the worker inside the API process | Development convenience only; compose always runs the separate `worker` container |
 | `VERDICTUM_WORKER_POLL_SECONDS` | `2.0` | `2` | Worker poll interval when idle | > 0 and ≤ 300 |
 | `VERDICTUM_LOG_LEVEL` | `INFO` | `INFO` | Log level of the JSON logs | `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` (case-insensitive) |
@@ -368,7 +370,7 @@ clean pages, 1.3 to 1.6 times slower and about 33 MB larger ([Testing](testing.m
 
 ### 5.10 Outgoing e-mail (SMTP)
 
-Verdictum sends two kinds of e-mail:
+Verdictum sends three kinds of e-mail:
 
 - **The AI budget alert.** When a firm first reaches 90% and 100% of its monthly AI budget in a UTC month, each
   active administrator of the firm gets one e-mail per threshold, in their own interface language, with the spend
@@ -381,11 +383,18 @@ Verdictum sends two kinds of e-mail:
   it is ready or could not be finished, in their interface language, with a link to the draft
   (`VERDICTUM_PUBLIC_URL/cases/<id>/drafts/<id>`). It names no case and no draft title. Drafts generated the normal
   way send none.
+- **The hearing reminder** (since 2026-11-16, India-profile firms only). The evening before a hearing (from
+  `VERDICTUM_HEARING_REMINDER_HOUR`, default 18:00, in the firm's timezone, Asia/Kolkata) each active member of the
+  open case gets one e-mail listing their hearings of the next day: the time, the court and court hall and a link
+  to the case's hearings (`VERDICTUM_PUBLIC_URL/cases/<id>/hearings`) and to the calendar. It names no case, party
+  or purpose. The worker queues the reminders about every ten minutes (job `hearing.reminder`, one per member and
+  day); `VERDICTUM_HEARING_REMINDERS_ENABLED=false` turns them off.
 
 Invitation links are still copied by hand, and there is no password reset by e-mail.
 
 E-mail is **off by default** (`VERDICTUM_SMTP_HOST` empty): the alert is then recorded with the e-mail status
-`skipped_no_smtp`, the batch-draft e-mail job logs `draft_email.email_off`, and nothing is sent; the lawyer's
+`skipped_no_smtp`, the batch-draft e-mail job logs `draft_email.email_off`, no hearing reminder is queued, and
+nothing is sent; the lawyer's
 notice on a batch draft then says to check back instead of promising an e-mail. To turn it on, set in `.env` and
 run `docker compose up -d`:
 

@@ -148,8 +148,9 @@ class Settings(BaseSettings):
     usd_inr_rate: Decimal = Field(default=Decimal("95.95"), gt=0, le=1000, max_digits=8, decimal_places=4)
 
     # Outgoing e-mail over SMTP (services/mail.py). An empty host turns e-mail off (the default): nothing is
-    # sent. Used for the AI budget alerts to a firm's administrators (services/budget_alerts.py) and for the
-    # e-mail to the lawyer whose batch draft is ready or failed (services/draft_emails.py); invitation links
+    # sent. Used for the AI budget alerts to a firm's administrators (services/budget_alerts.py), for the
+    # e-mail to the lawyer whose batch draft is ready or failed (services/draft_emails.py) and for the hearing
+    # reminders (services/hearing_reminders.py); invitation links
     # are still copied by hand. "starttls" upgrades a plain connection (port 587), "tls" connects with
     # TLS from the start (port 465), "none" sends in clear text (a relay on the same host only).
     smtp_host: str = ""
@@ -159,6 +160,12 @@ class Settings(BaseSettings):
     smtp_password: SecretStr | None = None
     smtp_from: str = ""
     smtp_timeout_seconds: float = Field(default=10.0, gt=0, le=120)
+
+    # E-mail reminders the day before a hearing (India profile; services/hearing_reminders.py), sent to the
+    # members of the hearing's case when e-mail is on (smtp_host). The worker queues them once the local hour
+    # in the profile's timezone (Asia/Kolkata) has reached hearing_reminder_hour (0-23) on the day before.
+    hearing_reminders_enabled: bool = True
+    hearing_reminder_hour: int = Field(default=18, ge=0, le=23)
 
     worker_embedded: bool = False
     worker_poll_seconds: float = Field(default=2.0, gt=0, le=300)

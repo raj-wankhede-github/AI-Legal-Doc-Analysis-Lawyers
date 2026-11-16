@@ -22,6 +22,7 @@ import { useDisclosure } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import {
   IconBriefcase,
+  IconCalendarEvent,
   IconChartBar,
   IconChevronDown,
   IconClipboardList,
@@ -56,6 +57,7 @@ import {
   useSwitchAccount,
 } from '../api/auth';
 import { hasErrorCode } from '../api/client';
+import { hasHearingDiary } from '../api/hearings';
 import type { BrowserAccount, Me } from '../api/types';
 import { useAuth } from '../auth/context';
 import { ADD_ACCOUNT_PATH } from '../auth/redirect';
@@ -551,6 +553,9 @@ export function AppLayout() {
               <>
                 <NavItem to="/" end label={t('nav.dashboard')} icon={IconLayoutDashboard} onNavigate={closeNavbar} />
                 <NavItem to="/cases" label={t('nav.cases')} icon={IconBriefcase} onNavigate={closeNavbar} />
+                {hasHearingDiary(me?.firm) && (
+                  <NavItem to="/calendar" label={t('nav.calendar')} icon={IconCalendarEvent} onNavigate={closeNavbar} />
+                )}
                 <NavItem to="/templates" label={t('nav.templates')} icon={IconTemplate} onNavigate={closeNavbar} />
                 {isAdmin && (
                   <>

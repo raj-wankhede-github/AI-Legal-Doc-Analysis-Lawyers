@@ -232,6 +232,26 @@ def test_batch_drafting_settings_default_and_env(monkeypatch):
     assert env["VERDICTUM_AI_BATCH_POLL_SECONDS"] == "${VERDICTUM_AI_BATCH_POLL_SECONDS:-60}"
 
 
+def test_hearing_reminder_settings_default_and_env(monkeypatch):
+    """Hearing reminders (India): on by default (they need e-mail), queued from 18:00 local time."""
+    s = Settings(_env_file=None)
+    assert (s.hearing_reminders_enabled, s.hearing_reminder_hour) == (True, 18)
+    monkeypatch.setenv("VERDICTUM_HEARING_REMINDERS_ENABLED", "false")
+    monkeypatch.setenv("VERDICTUM_HEARING_REMINDER_HOUR", "7")
+    s = Settings(_env_file=None)
+    assert (s.hearing_reminders_enabled, s.hearing_reminder_hour) == (False, 7)
+    env = _compose_env()
+    assert env["VERDICTUM_HEARING_REMINDERS_ENABLED"] == "${VERDICTUM_HEARING_REMINDERS_ENABLED:-true}"
+    assert env["VERDICTUM_HEARING_REMINDER_HOUR"] == "${VERDICTUM_HEARING_REMINDER_HOUR:-18}"
+
+
+@pytest.mark.parametrize("hour", ["-1", "24", "6pm"])
+def test_invalid_hearing_reminder_hour_is_rejected(monkeypatch, hour):
+    monkeypatch.setenv("VERDICTUM_HEARING_REMINDER_HOUR", hour)
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
+
+
 @pytest.mark.parametrize("seconds", ["4", "0", "-1", "3601", "soon"])
 def test_invalid_batch_poll_interval_is_rejected(monkeypatch, seconds):
     monkeypatch.setenv("VERDICTUM_AI_BATCH_POLL_SECONDS", seconds)

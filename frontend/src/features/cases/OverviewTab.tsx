@@ -6,12 +6,14 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import { useFirm, useTaxonomyLabel } from '../../api/auth';
 import { useDeleteCase, type CaseCounts, type CaseDetail } from '../../api/cases';
+import { hasHearingDiary } from '../../api/hearings';
 import { isContentLanguage } from '../../api/types';
 import { caseRoleAtLeast } from '../../auth/context';
 import { ConfirmButton } from '../../components/ConfirmButton';
 import { notifySuccess } from '../../components/notify';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useFormatters } from '../../i18n/format';
+import { CourtDetailsCard } from '../hearings/CourtDetailsCard';
 import { hasCaseLanguageChoice } from './caseUtils';
 import { EditCaseModal } from './EditCaseModal';
 import { NonMemberNotice } from './NonMemberNotice';
@@ -90,7 +92,8 @@ export function OverviewTab({ caseData }: OverviewTabProps) {
   const format = useFormatters();
   const taxonomyLabel = useTaxonomyLabel();
   // Hungarian firms write every case in Hungarian: the row would say nothing there.
-  const showLanguage = hasCaseLanguageChoice(useFirm());
+  const firm = useFirm();
+  const showLanguage = hasCaseLanguageChoice(firm);
   const language = caseData.content_language;
   const [editing, setEditing] = useState(false);
   const isMember = caseData.my_role !== null;
@@ -202,6 +205,7 @@ export function OverviewTab({ caseData }: OverviewTabProps) {
         </Grid.Col>
       </Grid>
 
+      {hasHearingDiary(firm) && <CourtDetailsCard caseData={caseData} />}
       {isMember && <WorkflowProgress caseId={caseData.id} counts={caseData.counts} />}
       {isOwner && <DeleteCaseCard caseData={caseData} />}
       {editing && <EditCaseModal caseData={caseData} onClose={() => setEditing(false)} />}

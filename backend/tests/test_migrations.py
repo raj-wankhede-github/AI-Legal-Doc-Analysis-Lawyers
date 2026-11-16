@@ -48,7 +48,7 @@ from verdictum.text.scripts import SEARCH_FOLD_FROM, SEARCH_FOLD_TO, fold_search
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 PG_URL_ENV = "VERDICTUM_TEST_DATABASE_URL"
-HEAD = "0006"
+HEAD = "0007"
 
 # Must mirror alembic/versions/0001_initial.py (asserted against the live catalog below).
 RLS_TABLES = frozenset(
@@ -67,6 +67,7 @@ RLS_TABLES = frozenset(
         "ai_usage",
         "audit_events",
         "firm_budget_alerts",
+        "hearings",
     }
 )
 RLS_EXEMPT_TABLES = frozenset(
@@ -74,6 +75,17 @@ RLS_EXEMPT_TABLES = frozenset(
 )
 APP_TABLES = RLS_TABLES | RLS_EXEMPT_TABLES
 BUDGET_ALERTS = "firm_budget_alerts"  # revision 0005
+HEARINGS = "hearings"  # revision 0007
+# The court details that revision 0007 adds to ``cases``, with their PostgreSQL types.
+COURT_COLUMNS = {
+    "court_name": "VARCHAR(300)",
+    "court_case_number": "VARCHAR(100)",
+    "cnr_number": "VARCHAR(16)",
+    "judge_name": "VARCHAR(300)",
+    "court_hall": "VARCHAR(100)",
+    "filing_date": "DATE",
+    "opposing_advocate": "VARCHAR(300)",
+}
 FTS_INDEX = "ix_chunks_fts"
 FTS_EN = "ix_chunks_fts_en"
 FTS_DEVA = "ix_chunks_fts_deva"
@@ -294,15 +306,21 @@ def pg_catalog_snapshot(connection: Connection, role: str) -> dict[str, Any]:
     }
 
 
-def without_budget_alerts(catalog: dict[str, Any]) -> dict[str, Any]:
-    """``catalog`` without the objects of revision 0005's table, for cycles that re-upgrade past 0004."""
-    table = BUDGET_ALERTS
+# Tenant tables added after revision 0004 (0005: budget alerts, 0007: hearings).
+LATER_TABLES = frozenset({BUDGET_ALERTS, HEARINGS})
+
+
+def without_later_tables(catalog: dict[str, Any]) -> dict[str, Any]:
+    """``catalog`` without the objects of the tables added after revision 0004 (:data:`LATER_TABLES`), for
+    cycles that re-upgrade past 0004 and compare with a snapshot taken before."""
     return {
-        "indexdefs": [row for row in catalog["indexdefs"] if f" ON public.{table} " not in row[1]],
-        "rls": [row for row in catalog["rls"] if row[0] != table],
-        "policies": [row for row in catalog["policies"] if row[0] != table],
+        "indexdefs": [
+            row for row in catalog["indexdefs"] if not any(f" ON public.{t} " in row[1] for t in LATER_TABLES)
+        ],
+        "rls": [row for row in catalog["rls"] if row[0] not in LATER_TABLES],
+        "policies": [row for row in catalog["policies"] if row[0] not in LATER_TABLES],
         "triggers": catalog["triggers"],
-        "grants": [row for row in catalog["grants"] if row[0] != table],
+        "grants": [row for row in catalog["grants"] if row[0] not in LATER_TABLES],
     }
 
 
@@ -533,6 +551,55 @@ def test_offline_sql_of_0006_adds_only_the_two_batch_columns() -> None:
     assert "UPDATE alembic_version SET version_num='0005'" in sql
 
 
+def test_offline_sql_of_0007_adds_the_court_columns_and_the_hearing_table_with_rls_and_grants() -> None:
+    cfg = alembic_config("postgresql+psycopg://x:y@localhost/x", app_role="app_role_x")
+    command.upgrade(cfg, "0006:0007", sql=True)
+    sql = offline_sql(cfg)
+    for column, sql_type in COURT_COLUMNS.items():
+        assert f"ALTER TABLE cases ADD COLUMN {column} {sql_type};" in sql, column
+    assert sql.count("ALTER TABLE cases ADD COLUMN") == len(COURT_COLUMNS)
+    assert sql.count("CREATE TABLE") == 1
+    assert f"CREATE TABLE {HEARINGS} (" in sql
+    for fragment in (
+        "hearing_date DATE NOT NULL",
+        "hearing_time TIME WITHOUT TIME ZONE",
+        "purpose VARCHAR(300)",
+        "outcome TEXT",
+        "reminder_queued_at TIMESTAMP WITH TIME ZONE",
+        "created_by_id UUID NOT NULL",
+        "CONSTRAINT fk_hearings_firm_id_firms FOREIGN KEY(firm_id) REFERENCES firms (id) ON DELETE CASCADE",
+        "CONSTRAINT fk_hearings_case_id_cases FOREIGN KEY(case_id) REFERENCES cases (id) ON DELETE CASCADE",
+        "CONSTRAINT fk_hearings_created_by_id_users FOREIGN KEY(created_by_id) REFERENCES users (id)",
+        f"CREATE INDEX ix_hearings_firm_date ON {HEARINGS} (firm_id, hearing_date)",
+        f"CREATE INDEX ix_hearings_case_id ON {HEARINGS} (case_id)",
+        f"CREATE INDEX ix_hearings_firm_id ON {HEARINGS} (firm_id)",
+        f"ALTER TABLE {HEARINGS} ENABLE ROW LEVEL SECURITY",
+        f"ALTER TABLE {HEARINGS} FORCE ROW LEVEL SECURITY",
+        f"CREATE POLICY tenant_isolation ON {HEARINGS} "
+        "USING (firm_id = NULLIF(current_setting('app.firm_id', true), '')::uuid) "
+        "WITH CHECK (firm_id = NULLIF(current_setting('app.firm_id', true), '')::uuid)",
+        "IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_role_x')",
+        f"GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE {HEARINGS} TO app_role_x;",
+    ):
+        assert fragment in sql, fragment
+    # One policy and one DML grant, on the new table only; ``cases`` keeps its policy and grants of 0001.
+    assert sql.count("CREATE POLICY") == 1 and sql.count("GRANT ") == 1
+    assert "TRUNCATE" not in sql and "UPDATE cases" not in sql
+    assert "UPDATE alembic_version SET version_num='0007'" in sql
+
+    cfg = alembic_config("postgresql+psycopg://x:y@localhost/x", app_role="app_role_x")
+    command.downgrade(cfg, "0007:0006", sql=True)
+    sql = offline_sql(cfg)
+    assert f"REVOKE ALL ON TABLE {HEARINGS} FROM app_role_x;" in sql
+    assert f"DROP POLICY IF EXISTS tenant_isolation ON {HEARINGS}" in sql
+    assert f"ALTER TABLE {HEARINGS} DISABLE ROW LEVEL SECURITY" in sql
+    assert f"DROP TABLE {HEARINGS};" in sql and sql.count("DROP TABLE") == 1
+    for column in COURT_COLUMNS:
+        assert f"ALTER TABLE cases DROP COLUMN {column};" in sql, column
+    assert sql.index(f"DROP TABLE {HEARINGS}") < sql.index("ALTER TABLE cases DROP COLUMN")
+    assert "UPDATE alembic_version SET version_num='0006'" in sql
+
+
 def test_offline_sql_downgrade_reverses_everything() -> None:
     cfg = alembic_config("postgresql+psycopg://user:pw@db.invalid/verdictum", app_role="app_role_x")
     command.downgrade(cfg, "head:base", sql=True)
@@ -620,8 +687,9 @@ def test_sqlite_0002_adds_no_table_and_downgrades_to_the_exact_0001_schema(tmp_p
             expected = schema_snapshot(conn)
         command.upgrade(cfg, "head")
         with engine.connect() as conn:
-            # 0002 to 0004 add no table; 0005 adds the budget alerts (tested on its own below)
-            assert user_tables(conn) - {"alembic_version"} == set(expected) | {BUDGET_ALERTS}
+            # 0002 to 0004 and 0006 add no table; 0005 adds the budget alerts and 0007 the hearings (tested on
+            # their own below)
+            assert user_tables(conn) - {"alembic_version"} == set(expected) | {BUDGET_ALERTS, HEARINGS}
             upgraded = schema_snapshot(conn)
         assert upgraded["firms"]["checks"] == [
             ("ck_firms_default_content_language", f"default_content_language IN {LANGS}"),
@@ -813,6 +881,65 @@ def test_sqlite_0006_round_trip_adds_the_batch_columns_and_restores_the_0005_sch
                 0,
                 False,
             )  # lost
+    finally:
+        reference.dispose()
+        engine.dispose()
+
+
+_HEARING_SQL = (
+    f"INSERT INTO {HEARINGS} (id, firm_id, case_id, hearing_date, hearing_time, purpose, outcome, "  # noqa: S608
+    "created_by_id, created_at, updated_at) VALUES (:id, :firm, :case, '2026-12-12', '10:30:00', 'Evidence', "
+    "NULL, :user, '2026-11-16 09:00:00', '2026-11-16 09:00:00')"
+)
+
+
+def _insert_hearing(conn: Connection) -> None:
+    conn.execute(
+        text(_HEARING_SQL).bindparams(
+            bindparam("id", type_=Uuid()),
+            bindparam("firm", type_=Uuid()),
+            bindparam("case", type_=Uuid()),
+            bindparam("user", type_=Uuid()),
+        ),
+        {"id": uuid.uuid4(), "firm": SEED_IDS["firm"], "case": SEED_IDS["case"], "user": SEED_IDS["user"]},
+    )
+
+
+def test_sqlite_0007_round_trip_adds_court_details_and_hearings_and_restores_the_0006_schema(
+    tmp_path: Path,
+) -> None:
+    reference_cfg, reference = _sqlite(tmp_path, "at_0006.db")
+    cfg, engine = _sqlite(tmp_path, "round_trip_0007.db")
+    try:
+        command.upgrade(reference_cfg, "0006")
+        with reference.connect() as conn:
+            expected = schema_snapshot(conn)
+        command.upgrade(cfg, "0001")
+        with engine.begin() as conn:
+            seed_0001_rows(conn)
+        command.upgrade(cfg, "0007")
+        with engine.begin() as conn:
+            assert user_tables(conn) - {"alembic_version"} == set(expected) | {HEARINGS}
+            # the existing case keeps everything it had and has no court details
+            row = conn.execute(text(f"SELECT {', '.join(COURT_COLUMNS)} FROM cases")).one()  # noqa: S608
+            assert tuple(row) == (None,) * len(COURT_COLUMNS)
+            conn.execute(
+                text("UPDATE cases SET court_name = 'Civil Judge Senior Division, Pune', cnr_number = :cnr"),
+                {"cnr": "MHPU010012342026"},
+            )
+            _insert_hearing(conn)
+        with pytest.raises(DBAPIError), engine.begin() as conn:  # a hearing needs a day
+            conn.execute(text(f"UPDATE {HEARINGS} SET hearing_date = NULL"))  # noqa: S608
+        command.downgrade(cfg, "0006")
+        with engine.connect() as conn:
+            assert schema_snapshot(conn) == expected
+            for table in ("firms", "users", "cases", "documents", "chunks"):
+                assert conn.execute(text(f"SELECT count(*) FROM {table}")).scalar_one() == 1, table  # noqa: S608
+        command.upgrade(cfg, "head")
+        with engine.connect() as conn:
+            assert _flatten(metadata_diffs(conn)) == []
+            assert conn.execute(text(f"SELECT count(*) FROM {HEARINGS}")).scalar_one() == 0  # noqa: S608
+            assert conn.execute(text("SELECT court_name FROM cases")).scalar_one() is None  # lost
     finally:
         reference.dispose()
         engine.dispose()
@@ -1063,7 +1190,7 @@ def test_postgres_downgrade_0002_restores_the_exact_0001_schema() -> None:
                 assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0001"
             command.upgrade(cfg, "head")  # the cycle works again, grants and policies included
             with engine.connect() as conn:
-                catalog = without_budget_alerts(pg_catalog_snapshot(conn, app.name))
+                catalog = without_later_tables(pg_catalog_snapshot(conn, app.name))
                 assert catalog["policies"] == expected[1]["policies"]
                 assert catalog["grants"] == expected[1]["grants"]
                 assert {name for name, _ in catalog["indexdefs"]} - {
@@ -1102,7 +1229,7 @@ def test_postgres_downgrade_0004_restores_the_exact_0003_schema() -> None:
                 assert (schema_snapshot(conn), pg_catalog_snapshot(conn, app.name)) == expected
             command.upgrade(cfg, "head")  # the cycle works again; grants and policies are unchanged
             with engine.connect() as conn:
-                catalog = without_budget_alerts(pg_catalog_snapshot(conn, app.name))
+                catalog = without_later_tables(pg_catalog_snapshot(conn, app.name))
                 assert catalog["policies"] == expected[1]["policies"]
                 assert catalog["grants"] == expected[1]["grants"]
         finally:
@@ -1191,6 +1318,44 @@ def test_postgres_downgrade_0006_restores_the_exact_0005_schema() -> None:
             with engine.connect() as conn:
                 assert (schema_snapshot(conn), pg_catalog_snapshot(conn, app.name)) == expected
                 assert conn.execute(text("SELECT count(*) FROM ai_usage")).scalar_one() == 1
+            command.upgrade(cfg, "head")  # the cycle works again, and the schema matches the models
+            command.check(cfg)
+        finally:
+            reference.dispose()
+            engine.dispose()
+
+
+@pytest.mark.postgres
+def test_postgres_downgrade_0007_restores_the_exact_0006_schema() -> None:
+    with (
+        temporary_roles("vd_mig_app") as (app,),
+        temporary_database(connect_roles=(app,)) as reference_url,
+        temporary_database(connect_roles=(app,)) as db_url,
+    ):
+        command.upgrade(alembic_config(reference_url, app_role=app.name), "0006")
+        cfg = alembic_config(db_url, app_role=app.name)
+        command.upgrade(cfg, "0001")
+        engine = create_engine(db_url, poolclass=NullPool)
+        reference = create_engine(reference_url, poolclass=NullPool)
+        try:
+            with engine.begin() as conn:
+                seed_0001_rows(conn)
+            command.upgrade(cfg, "head")
+            with engine.begin() as conn:
+                columns = {col["name"]: col for col in inspect(conn).get_columns("cases")}
+                for column in COURT_COLUMNS:
+                    assert columns[column]["nullable"] is True, column
+                assert conn.execute(text("SELECT court_name, filing_date FROM cases")).one() == (None, None)
+                _insert_hearing(conn)
+                catalog = pg_catalog_snapshot(conn, app.name)
+                assert (HEARINGS, True, True) in catalog["rls"]  # ENABLE + FORCE
+                assert ("cases", True, True) in catalog["rls"]  # unchanged
+            command.downgrade(cfg, "0006")
+            with reference.connect() as conn:
+                expected = (schema_snapshot(conn), pg_catalog_snapshot(conn, app.name))
+            with engine.connect() as conn:
+                assert (schema_snapshot(conn), pg_catalog_snapshot(conn, app.name)) == expected
+                assert conn.execute(text("SELECT count(*) FROM cases")).scalar_one() == 1
             command.upgrade(cfg, "head")  # the cycle works again, and the schema matches the models
             command.check(cfg)
         finally:

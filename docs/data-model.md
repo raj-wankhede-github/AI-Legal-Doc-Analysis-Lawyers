@@ -5,10 +5,10 @@ what the JSON columns contain, and what happens to data when it is deleted.
 
 | | |
 |---|---|
-| **Sources of truth** | ORM models in `backend/verdictum/models/*.py`; the Alembic migrations `backend/alembic/versions/0001_initial.py` (revision `0001`, the initial schema), `0002_languages_and_legal_profile.py` (revision `0002`, the language and legal-profile columns), `0003_prefix_search_index.py` (revision `0003`, one more full-text index on PostgreSQL), `0004_firm_ai_model_settings.py` (revision `0004`, the firm's AI model and effort per feature), `0005_firm_budget_alerts.py` (revision `0005`, the AI budget alerts) and `0006_batch_drafting.py` (revision `0006`, batch drafting) |
+| **Sources of truth** | ORM models in `backend/verdictum/models/*.py`; the Alembic migrations `backend/alembic/versions/0001_initial.py` (revision `0001`, the initial schema), `0002_languages_and_legal_profile.py` (revision `0002`, the language and legal-profile columns), `0003_prefix_search_index.py` (revision `0003`, one more full-text index on PostgreSQL), `0004_firm_ai_model_settings.py` (revision `0004`, the firm's AI model and effort per feature), `0005_firm_budget_alerts.py` (revision `0005`, the AI budget alerts), `0006_batch_drafting.py` (revision `0006`, batch drafting) and `0007_court_details_and_hearings.py` (revision `0007`, the court details of a case and the hearing diary, India profile) |
 | **Databases** | PostgreSQL 16+ in production, as stated in `verdictum/db.py` (the compose stack, CI and the test script use `postgres:17-alpine`; only 17 has been tested), with UTF-8 encoding (migration `0002` refuses any other, §12); SQLite for local development and most tests |
 | **Tables** | 20 application tables, plus Alembic's own `alembic_version` |
-| **Status** | Describes the code as of 2026-10-17; the language and legal-profile columns of migration `0002` (Hindi, Marathi and the India legal profile, built and merged into `main` in phases; per-phase status in [the design folder](design/indic/README.md)) rechecked against the code on 2026-10-27, as were the changes of the 2026-10-27 UI audit (migration `0003`, `auth.login.mfa_pending`); `firms.ai_model_settings` (migration `0004`) added on 2026-10-28; `firm_budget_alerts` (migration `0005`) added on 2026-11-02; `firms.ai_batch_drafting` and `ai_usage.batch` (migration `0006`, batch drafting) and the batch keys of `drafts.generation_progress` and `jobs.payload` added on 2026-11-03 |
+| **Status** | Describes the code as of 2026-10-17; the language and legal-profile columns of migration `0002` (Hindi, Marathi and the India legal profile, built and merged into `main` in phases; per-phase status in [the design folder](design/indic/README.md)) rechecked against the code on 2026-10-27, as were the changes of the 2026-10-27 UI audit (migration `0003`, `auth.login.mfa_pending`); `firms.ai_model_settings` (migration `0004`) added on 2026-10-28; `firm_budget_alerts` (migration `0005`) added on 2026-11-02; `firms.ai_batch_drafting` and `ai_usage.batch` (migration `0006`, batch drafting) and the batch keys of `drafts.generation_progress` and `jobs.payload` added on 2026-11-03; the court details of `cases` and the table `hearings` (migration `0007`, India profile) added on 2026-11-16 |
 
 Related documents: [Architecture](architecture.md) · [Building blocks](building-blocks.md) ·
 [Security](security.md) · [AI pipeline](ai-pipeline.md) · [Workflows](workflows.md) ·
@@ -50,7 +50,7 @@ Related documents: [Architecture](architecture.md) · [Building blocks](building
 
 ## 2. Entity-relationship overview
 
-All 20 tables. Most `firm_id` links and every "created by" link to `users` are left out to keep the diagram
+All 21 tables. Most `firm_id` links and every "created by" link to `users` are left out to keep the diagram
 readable; §3 and §4 show them.
 
 ```mermaid
@@ -73,6 +73,7 @@ erDiagram
     cases ||--o{ analysis_runs : "is analysed in"
     cases ||--o{ qa_exchanges : "is questioned in"
     cases ||--o{ drafts : "has"
+    cases ||--o{ hearings : "is heard in"
     templates ||--o{ drafts : "shapes"
     drafts ||--o{ draft_versions : "is versioned as"
     cases |o--o{ jobs : "case_id"
@@ -164,6 +165,7 @@ erDiagram
     document_pages ||--o{ chunks : "page_id"
     documents ||--o{ chunks : "document_id"
     cases ||--o{ chunks : "case_id"
+    cases ||--o{ hearings : "case_id"
     cases {
         uuid id PK
         uuid firm_id FK
@@ -173,7 +175,18 @@ erDiagram
         string procedural_stage "taxonomy key"
         string status "open, closed or archived"
         string content_language "hu, en, hi or mr"
+        string court_name "India profile; also court_case_number, cnr_number, judge_name, court_hall, filing_date, opposing_advocate"
         uuid created_by_id FK
+    }
+    hearings {
+        uuid id PK
+        uuid firm_id FK
+        uuid case_id FK
+        date hearing_date "court's local day"
+        time hearing_time "null when not known"
+        string purpose
+        text outcome
+        timestamptz reminder_queued_at
     }
     case_members {
         uuid id PK
@@ -458,8 +471,32 @@ sessions".
 | `description` | text, null | |
 | `status` | varchar(20) | `open` (default) · `closed` · `archived` |
 | `content_language` | varchar(5) | `hu` (default) · `en` · `hi` · `mr` (`ck_cases_content_language`, migration `0002`; existing rows `hu`). Default language of new uploads; set on `POST`/`PATCH /api/cases` (defaults to the firm's language). In India-profile firms also the output language of analysis and Q&A, and of drafting when there is no template or the template's language is not one of the profile's output languages (`languages.output_language_for`). Hungarian-profile firms allow only `hu` here and always get `hu` output |
+| `court_name`, `judge_name`, `opposing_advocate` | varchar(300), null | Court details, **India profile only** (migration `0007`; the owner's decision of 2026-11-16): the court or forum, the judge or bench and the other side's advocate, typed by hand. `null` in Hungarian firms (the API refuses a value there, `not_available`) |
+| `court_case_number`, `court_hall` | varchar(100), null | Court details (India): the court's case number and year (`RCS 412/2026`) and the court hall |
+| `cnr_number` | varchar(16), null | Court details (India): the CNR number of eCourts, 16 Latin letters and digits in capitals (`MHPU010012342026`; the API removes spaces, hyphens and slashes) |
+| `filing_date` | date, null | Court details (India): not after today in the firm's timezone |
 | `created_by_id` | uuid | FK → `users` (NO ACTION) |
-| `created_at`, `updated_at` | timestamptz | `updated_at` is set on every ORM update |
+| `created_at`, `updated_at` | timestamptz | `updated_at` is set on every ORM update; adding, changing or deleting a hearing moves it too |
+
+#### `hearings`: the hearing diary of a case (India profile)
+
+`models/cases.py` · `Hearing` · **RLS: yes** · migration `0007`
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid | PK |
+| `firm_id` | uuid | FK → `firms` (CASCADE), indexed. Also indexed together with `hearing_date` (`ix_hearings_firm_date`: the calendar and the reminder pass) |
+| `case_id` | uuid | FK → `cases` (CASCADE), indexed. The case purge deletes the rows explicitly as well |
+| `hearing_date` | date | The court's local day (the profile's timezone, Asia/Kolkata), 1950-01-01 to 2999-12-31. From today on a hearing is upcoming, before it past |
+| `hearing_time` | time, null | The court's local start time, whole minutes; `null` = not known (an all-day event in `.ics` files) |
+| `purpose` | varchar(300), null | What the hearing is for (*Evidence of the plaintiff*) |
+| `outcome` | text, null | What happened, ≤ 5,000 characters; never written to the audit log or to e-mails |
+| `reminder_queued_at` | timestamptz, null | When the worker queued the e-mail reminder of the day before (`services/hearing_reminders.py`; claimed with `UPDATE … RETURNING`, so a hearing is reminded once). Moving the hearing to another day or time clears it |
+| `created_by_id` | uuid | FK → `users` (NO ACTION) |
+| `created_at`, `updated_at` | timestamptz | |
+
+Only firms whose legal profile keeps a hearing diary (India) get rows: the API answers `404` elsewhere. Case
+members read them; editors and owners write them.
 
 #### `case_members`: who may see a case, and with which role
 
@@ -800,14 +837,16 @@ WITH CHECK (firm_id = NULLIF(current_setting('app.firm_id', true), '')::uuid)
 
 Without a tenant, these tables return zero rows and reject writes (fail closed).
 
-Migration `0005` added the tenant table `firm_budget_alerts` with ENABLE and FORCE RLS, the `tenant_isolation`
-policy and the same grants as the other tenant tables. Migration `0002` (§12) added no table. Its new columns live
+Migration `0005` added the tenant table `firm_budget_alerts` with ENABLE and FORCE RLS, the `tenant_isolation` policy
+and the same grants as the other tenant tables; migration `0007` did the same for `hearings` (its court details live in
+`cases`, which keeps its policy of `0001`). The worker's hearing-reminder pass lists the firms (`firms` has no RLS) and
+claims each India firm's hearings under that firm's tenant. Migration `0002` (§12) added no table. Its new columns live
 in tables that already have the `tenant_isolation` policy (`cases`, `documents`, `chunks`, `taxonomy_items`,
-`templates`) or are exempt from RLS by design (`firms`, `users`), and the table-level grants cover new columns.
-Code that writes tenant rows outside an HTTP request sets the tenant itself before its first write: the worker per
-job, `python -m verdictum.cli create-admin` right after the firm row exists, and the demo seed per firm.
-Installing a legal profile's default taxonomy and templates (`services/legal_profiles.py`) refuses to run unless
-the session is already scoped to that firm (`TenantNotSetError`); it never sets the tenant itself.
+`templates`) or are exempt from RLS by design (`firms`, `users`), and the table-level grants cover new columns. Code
+that writes tenant rows outside an HTTP request sets the tenant itself before its first write: the worker per job,
+`python -m verdictum.cli create-admin` right after the firm row exists, and the demo seed per firm. Installing a legal
+profile's default taxonomy and templates (`services/legal_profiles.py`) refuses to run unless the session is already
+scoped to that firm (`TenantNotSetError`); it never sets the tenant itself.
 
 | Table | `firm_id` | RLS | Why |
 |---|---|---|---|
@@ -817,7 +856,7 @@ the session is already scoped to that firm (`TenantNotSetError`); it never sets 
 | `invitations` | yes | no | The public link is resolved by token hash |
 | `rate_limit_buckets` | no | no | Keyed by IP address, user id or e-mail hash |
 | `jobs` | yes | no | The worker claims jobs across firms, then scopes the handler session |
-| `taxonomy_items`, `cases`, `case_members`, `documents`, `document_pages`, `chunks`, `analysis_runs`, `qa_exchanges`, `templates`, `drafts`, `draft_versions`, `ai_usage`, `firm_budget_alerts` | yes | **yes** | `tenant_isolation` |
+| `taxonomy_items`, `cases`, `case_members`, `documents`, `document_pages`, `chunks`, `analysis_runs`, `qa_exchanges`, `templates`, `drafts`, `draft_versions`, `ai_usage`, `firm_budget_alerts`, `hearings` | yes | **yes** | `tenant_isolation` |
 | `audit_events` | yes (nullable) | **yes** | `tenant_isolation`, plus `audit_insert_untenanted` (below) |
 
 `audit_events` also has the INSERT-only policy `audit_insert_untenanted`:
@@ -1134,6 +1173,7 @@ calls included. Manual edits store `[]`. There is no foreign key: deleting usage
 | `draft.revise` | `{"draft_id": "uuid", "request_id": "32-hex"}` | `services/drafting.run_revision` |
 | `budget_alert.email` | `{"alert_id": "uuid"}` | `services/budget_alerts.send_budget_alert` |
 | `draft.email` | `{"draft_id": "uuid", "user_id": "uuid", "outcome": "ready" \| "failed"}` | `services/draft_emails.send_draft_email` |
+| `hearing.reminder` | `{"date": "YYYY-MM-DD", "user_id": "uuid", "queued_at": "ISO time", "hearing_ids": ["uuid", …]}`: one member's hearings of one day, at most 50 ids per job; it sends only the hearings whose `reminder_queued_at` is still its `queued_at` | `services/hearing_reminders.send_hearing_reminder` |
 
 `jobs.enqueue` rejects job kinds that do not match `^[a-z][a-z0-9_.]{0,63}$` and payloads larger than 4 KB.
 

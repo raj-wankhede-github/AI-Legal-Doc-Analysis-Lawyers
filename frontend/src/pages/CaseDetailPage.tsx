@@ -1,5 +1,6 @@
 import { Badge, Button, ScrollArea, Tabs } from '@mantine/core';
 import {
+  IconCalendarEvent,
   IconFileText,
   IconFolderOpen,
   IconLayoutDashboard,
@@ -11,6 +12,7 @@ import {
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, useNavigate, useParams } from 'react-router';
+import { useFirm } from '../api/auth';
 import { useCase, type CaseDetail } from '../api/cases';
 import { isApiError } from '../api/client';
 import { EmptyState } from '../components/EmptyState';
@@ -19,16 +21,18 @@ import { LoadingState } from '../components/LoadingState';
 import { PageHeader } from '../components/PageHeader';
 import { AnalysisTab } from '../features/analysis/AnalysisTab';
 import { CaseHeader } from '../features/cases/CaseHeader';
-import { CASE_TAB_KEYS, casePath, isCaseTab, MEMBER_ONLY_TABS, type CaseTab } from '../features/cases/caseUtils';
+import { casePath, caseTabsFor, isCaseTab, MEMBER_ONLY_TABS, type CaseTab } from '../features/cases/caseUtils';
 import { MembersTab } from '../features/cases/MembersTab';
 import { MemberOnlyPanel } from '../features/cases/NonMemberNotice';
 import { OverviewTab } from '../features/cases/OverviewTab';
 import { DocumentsTab } from '../features/documents/DocumentsTab';
 import { DraftsTab } from '../features/drafts/DraftsTab';
+import { HearingsTab } from '../features/hearings/HearingsTab';
 import { QATab } from '../features/qa/QATab';
 
 const TAB_ICONS: Record<CaseTab, Icon> = {
   overview: IconLayoutDashboard,
+  hearings: IconCalendarEvent,
   documents: IconFolderOpen,
   analysis: IconReportAnalytics,
   qa: IconMessageQuestion,
@@ -58,6 +62,8 @@ function TabContent({ tab, caseData }: { tab: CaseTab; caseData: CaseDetail }) {
   switch (tab) {
     case 'overview':
       return <OverviewTab caseData={caseData} />;
+    case 'hearings':
+      return <HearingsTab key={caseData.id} caseData={caseData} />;
     case 'documents':
       return (
         <DocumentsTab
@@ -83,6 +89,7 @@ function CaseView({ caseId, activeTab }: { caseId: string; activeTab: CaseTab })
   const navigate = useNavigate();
   const caseQuery = useCase(caseId);
   const caseData = caseQuery.data;
+  const tabs = caseTabsFor(useFirm());
 
   if (caseQuery.isError && isApiError(caseQuery.error) && caseQuery.error.status === 404) {
     return (
@@ -124,7 +131,7 @@ function CaseView({ caseId, activeTab }: { caseId: string; activeTab: CaseTab })
       >
         <ScrollArea type="never" offsetScrollbars={false} mb="lg">
           <Tabs.List aria-label={t('detail.tabs_label')} style={{ flexWrap: 'nowrap' }}>
-            {CASE_TAB_KEYS.map((tab) => {
+            {tabs.map((tab) => {
               const TabIcon = TAB_ICONS[tab];
               const count = tabCount(tab, caseData);
               return (
@@ -147,7 +154,7 @@ function CaseView({ caseId, activeTab }: { caseId: string; activeTab: CaseTab })
             })}
           </Tabs.List>
         </ScrollArea>
-        {CASE_TAB_KEYS.map((tab) => (
+        {tabs.map((tab) => (
           <Tabs.Panel key={tab} value={tab}>
             {tab === activeTab ? panel : null}
           </Tabs.Panel>
@@ -160,7 +167,9 @@ function CaseView({ caseId, activeTab }: { caseId: string; activeTab: CaseTab })
 /** `/cases/:caseId/:tab?` — case header and tabs bound to the URL. */
 export default function CaseDetailPage() {
   const { caseId = '', tab } = useParams();
-  if (tab !== undefined && !isCaseTab(tab)) {
+  const tabs = caseTabsFor(useFirm());
+  // An unknown tab, or one the firm's profile has not (Hearings outside India), opens the overview.
+  if (tab !== undefined && (!isCaseTab(tab) || !tabs.includes(tab))) {
     return <Navigate to={casePath(caseId)} replace />;
   }
   if (tab === 'overview') {

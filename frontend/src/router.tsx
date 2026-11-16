@@ -20,6 +20,7 @@ const InviteAcceptPage = lazy(() => import('./pages/InviteAcceptPage'));
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 const CasesPage = lazy(() => import('./pages/CasesPage'));
 const CaseDetailPage = lazy(() => import('./pages/CaseDetailPage'));
+const CalendarPage = lazy(() => import('./pages/CalendarPage'));
 const DocumentPage = lazy(() => import('./pages/DocumentPage'));
 const DraftEditorPage = lazy(() => import('./pages/DraftEditorPage'));
 const TemplatesPage = lazy(() => import('./pages/TemplatesPage'));
@@ -41,7 +42,7 @@ function page(Component: LazyExoticComponent<ComponentType>, fullScreen = false)
 }
 
 /** Tab segment values accepted by `/cases/:caseId/:tab`. */
-export const CASE_TABS = ['overview', 'documents', 'analysis', 'qa', 'drafts', 'members'] as const;
+export const CASE_TABS = ['overview', 'hearings', 'documents', 'analysis', 'qa', 'drafts', 'members'] as const;
 
 export const routes: RouteObject[] = [
   { path: '/login', element: page(LoginPage, true), errorElement: <RouteErrorPage /> },
@@ -65,6 +66,8 @@ export const routes: RouteObject[] = [
       // One route object for `/cases/:caseId` and `/cases/:caseId/:tab` so switching tabs keeps
       // the page mounted.
       { path: 'cases/:caseId/:tab?', element: page(CaseDetailPage) },
+      // The hearing calendar (India-profile firms; elsewhere the page shows "not found").
+      { path: 'calendar', element: page(CalendarPage) },
       { path: 'templates', element: page(TemplatesPage) },
       { path: 'templates/:templateId', element: page(TemplateEditorPage) },
       {

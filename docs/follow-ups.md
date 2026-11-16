@@ -53,7 +53,9 @@ the work on FU-21, FU-23 and FU-24 the same day in the work on the functional Pl
 2026-11-05 in the work on FU-23 (FU-25 at the product owner's answer "3a", the others the gaps the new journeys
 left), FU-33 on 2026-11-12 in the work on FU-26, and FU-34 to FU-44 on 2026-11-16 in a scan of the interface by
 hand (the Docker stack of `main` with the demo provider and the demo seed, in Chrome on Windows; the defects of that
-scan are OB-22 to OB-26 in [open-bugs.md](open-bugs.md#open)). FU-4 to FU-7 and FU-10 were done on 2026-11-02 (pull
+scan are OB-22 to OB-26 in [open-bugs.md](open-bugs.md#open)), and FU-45 to FU-48 the same day in the work on the
+hearing diary and calendar of the India profile (the owner's decision of 2026-11-16 in
+[USER_DECISIONS.md](design/indic/USER_DECISIONS.md)). FU-4 to FU-7 and FU-10 were done on 2026-11-02 (pull
 request #43), FU-11 to FU-16 the same day (pull request #44), FU-17 to FU-19 too (pull request #46), FU-8 on
 2026-11-03 for drafting only and FU-20 the same day (pull request #53), FU-21 and FU-22 on 2026-11-04 (pull request
 #57), FU-24 on 2026-11-05 (pull request #60), FU-23 the same day (pull request #61) and FU-25 to FU-27 and FU-29 to
@@ -94,7 +96,9 @@ of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stay
 - **Priority:** Medium (part of the review already planned for the whole Hindi and Marathi interface).
 - **Today:** the new texts of the AI model setting card, its audit-log entries, its warnings and confirmation
   dialog (`frontend/src/i18n/locales/{hi,mr}/admin.json`), like the rest of the Hindi and Marathi interface, are
-  machine-written and marked *native review pending* in [translations.md](translations.md).
+  machine-written and marked *native review pending* in [translations.md](translations.md). So are the 77 keys of
+  the hearing diary and calendar of 2026-11-16, the hearing reminder e-mail and the labels of the `.ics` files
+  (translations.md, "The 77 keys of the hearing diary").
 - **Proposal:** include these keys in the planned native-speaker review, and record the result in translations.md.
 - **Size:** Small, within the larger review.
 - **How to check it once done:** translations.md lists the reviewed keys with the date and the reviewer's role.
@@ -352,6 +356,84 @@ of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stay
 - **Size:** Small to Medium.
 - **How to check it once done:** backend tests of the ranges (Hungarian accents, Devanagari), Vitest cases of the
   marks, journey 03 (search) extended.
+- **Where it is referenced:** this file only.
+
+### FU-45: A browser journey and screenshots of the hearing diary and calendar
+
+- **Status:** Open.
+- **Raised:** 2026-11-16, in the work on the hearing diary (see "Open").
+- **Area:** the functional Playwright suite (`frontend/e2e/functional/`) and the Indian screenshot sets
+  (`docs/images/screenshots-in/{en,hi,mr}/`).
+- **Priority:** Medium.
+- **Today:** the hearing diary, the court details, the *Next hearing* column and the *Calendar* page are covered by
+  backend tests (`test_hearings_api.py`, `test_hearing_reminders.py`, `test_ics.py`, the seed contract) and Vitest
+  (`HearingsTab.test.tsx`, `CalendarPage.test.tsx`, `CaseDetailPage.test.tsx`, `CasesPage.test.tsx`), not by a
+  browser journey, and no screenshot shows them. The Indian demo firm's seed has the court details of two cases and
+  five hearings around the seed day, so a stack shows them at once.
+- **Why it matters:** a journey catches what jsdom cannot (the date and time pickers in real browsers, the month
+  grid's layout, the `.ics` download), and the sales screenshots of the India profile do not show the feature yet.
+- **Proposal:** a journey in `frontend/e2e/functional/india.spec.ts` (firm C): add a hearing, record its outcome with
+  the next date, see it on the overview, in the cases list and in the calendar, download the `.ics`, and as a viewer
+  find no edit actions; with `E2E_MAIL_API`, run the reminder pass and read the e-mail in Mailpit. Then re-capture
+  the Indian sets with `npm run screenshots:in` (and `:hi`, `:mr`) with the *Hearings* tab and the *Calendar* page
+  added to `screenshots-in.spec.ts`, and update the captions in `docs/screenshots.md`.
+- **Size:** Medium.
+- **How to check it once done:** the journey passes in *Browser journeys* (`gh workflow run browser-journeys.yml`),
+  and the new screenshots are in the three Indian sets.
+- **Where it is referenced:** [testing.md §13](testing.md#13-not-yet-tested-or-measured).
+
+### FU-46: Let each user choose whether and when they get hearing reminders
+
+- **Status:** Open.
+- **Raised:** 2026-11-16, in the work on the hearing diary (see "Open").
+- **Area:** hearing reminders (`backend/verdictum/services/hearing_reminders.py`), account settings.
+- **Priority:** Low.
+- **Today:** every active member of an open case gets the reminder e-mail the evening before a hearing; the hour is
+  one deployment setting (`VERDICTUM_HEARING_REMINDER_HOUR`, default 18 in the firm's timezone) and the reminders are
+  switched on or off for the whole deployment (`VERDICTUM_HEARING_REMINDERS_ENABLED`). A member who does not want
+  them (an assistant, a viewer added for reading) cannot turn them off.
+- **Why it matters:** unwanted e-mails get filtered as spam, and then the wanted ones are missed too.
+- **Proposal:** a user preference on *Account security* (or a profile page): reminders on or off, perhaps the
+  morning of the day instead of the evening before; stored on `users` (a migration), read by `_queue_for_firm`.
+  Optionally a firm-level hour in *Admin > Settings*.
+- **Size:** Small to Medium.
+- **How to check it once done:** backend tests that a user who switched them off gets no job, Vitest of the setting.
+- **Where it is referenced:** this file only.
+
+### FU-47: Fill in the court details and the next date from eCourts by CNR number
+
+- **Status:** Open.
+- **Raised:** 2026-11-16, in the work on the hearing diary (see "Open").
+- **Area:** court details and the hearing diary (India profile).
+- **Priority:** Low.
+- **Today:** the lawyer types the court details and every hearing date by hand (the owner chose manual entry). The
+  CNR number is stored and checked for its form only.
+- **Why it matters:** eCourts publishes the case status and the next date for a CNR number; reading it would save
+  typing and catch a date the lawyer missed.
+- **Proposal:** first check whether a permitted, stable interface exists (the eCourts services have no public API
+  for third parties; scraping their pages is fragile and may breach their terms) and ask the product owner. If one
+  exists: a *Fetch from eCourts* button that proposes the details and the next date for the lawyer to confirm,
+  never an automatic overwrite.
+- **Size:** Medium to Large, depending on the interface.
+- **How to check it once done:** a recorded fake of the interface in the tests; nothing reaches eCourts from CI.
+- **Where it is referenced:** this file only.
+
+### FU-48: A private calendar subscription link that stays up to date
+
+- **Status:** Open.
+- **Raised:** 2026-11-16, in the work on the hearing diary (see "Open").
+- **Area:** the calendar (`GET /api/hearings/upcoming.ics`).
+- **Priority:** Low.
+- **Today:** *Add to my calendar* downloads an `.ics` file of one hearing or of every upcoming hearing (the owner chose
+  this over a live feed on 2026-11-16). A hearing added or moved later reaches Google Calendar or Outlook only when
+  the user downloads and imports again (the stable `UID` lets some calendars update the event).
+- **Why it matters:** a subscribed calendar follows every change by itself.
+- **Proposal:** a per-user secret feed URL (`/api/calendar/<token>.ics`, the token stored only hashed, shown once,
+  revocable and audited), served without a session cookie and rate-limited; a security review first, since the URL
+  then carries the case titles to whoever holds it.
+- **Size:** Medium.
+- **How to check it once done:** backend tests of the token (hash only, revocation, another firm's token, rate limit)
+  and a manual subscription in Google Calendar.
 - **Where it is referenced:** this file only.
 
 ## Done

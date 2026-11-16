@@ -50,85 +50,83 @@ Update the two right-hand columns when a reviewer signs off a namespace (section
 
 | Namespace | Keys | Contents | `hi` status | `mr` status |
 |---|---:|---|---|---|
-| `common` | 155 | navigation (with the account switcher of the user menu), roles, statuses, source passages, language names, control labels, AI paused notice | MT, review pending | MT, review pending |
+| `common` | 156 | navigation (with the account switcher of the user menu and the hearing calendar), roles, statuses, source passages, language names, control labels, AI paused notice | MT, review pending | MT, review pending |
 | `auth` | 64 | sign-in (with *Add another account* and "Continue as"), sign-out messages, two-step verification, invitations | MT, review pending | MT, review pending |
 | `errors` | 98 | API error codes, password rules | MT, review pending | MT, review pending |
-| `cases` | 158 | cases, members, workflow, dashboard | MT, review pending | MT, review pending |
+| `cases` | 227 | cases, members, workflow, dashboard, court details, hearing diary and calendar (India profile) | MT, review pending | MT, review pending |
 | `documents` | 133 | upload (with the notice of uploads stopped by an account switch), document language, warnings, search, viewer | MT, review pending | MT, review pending |
 | `analysis` | 119 | guided analysis, facts, issues, evidence | MT, review pending | MT, review pending |
 | `qa` | 37 | questions and answers, example questions | MT, review pending | MT, review pending |
 | `drafts` | 193 | drafting, versions, review, revision, comparison, batch mode | MT, review pending | MT, review pending |
 | `templates` | 104 | templates, sections, placeholders, starter templates | MT, review pending | MT, review pending |
-| `admin` | 477 | users, invitations, usage (with the cut-off answers per AI feature and the batch calls), budget notice, audit log (with the AI budget alert, the account switch, new recovery codes, the expired invitation and the ended sign-in lock), jobs (with the job that no longer exists), settings, AI model and effort per feature (with the output cap hint), batch drafting, categories | MT, review pending | MT, review pending |
+| `admin` | 484 | users, invitations, usage (with the cut-off answers per AI feature and the batch calls), budget notice, audit log (with the AI budget alert, the account switch, new recovery codes, the expired invitation, the ended sign-in lock and the hearing diary), jobs (with the job that no longer exists and the hearing reminder), settings, AI model and effort per feature (with the output cap hint), batch drafting, categories | MT, review pending | MT, review pending |
 | `account` | 89 | profile, password, two-step verification (with new recovery codes), sessions | MT, review pending | MT, review pending |
-| **Total** | **1,627** | | | |
+| **Total** | **1,704** | | | |
 
-The 1,627 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
+The 1,704 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
 languages (DESIGN Appendix B), minus `common:languages.coming_soon`, which was removed once Hindi and Marathi became
-selectable, plus `admin:usage.recent.illustrative_model` (2026-10-21: the *illustrative* label of the demo usage rows
-in the UI language), plus 14 keys from the 2026-10-27 UI audit (`auth:logout_failed`,
-`account:mfa.recovery_file_name`, `cases:empty_no_create`, `cases:dashboard.no_open_cases_hint_no_create`; the
-labels and hints of the document warnings `no_text`, `pdf_active_content` and `ocr_failed`, `documents:list.blocks`,
-`documents:list.blocks_hint` and `documents:viewer.block_count` for Word files, and `errors:empty_file`), plus 8
-keys from the search and source-drawer fixes of the same audit (`documents:search.results_more`,
-`documents:search.common_words`, `documents:viewer.highlighted_search`, `common:source.open_numbered`,
-`common:source.open_deleted`, `common:source.document_deleted`, `common:source.deleted_badge`,
-`common:source.whole_passage`), plus `common:source.open_deleted_unnumbered` and
-`analysis:review.deleted_sources` from the same audit, plus 6 keys from its drafting and template fixes
-(`drafts:not_found_title`, `drafts:not_found_text`, `drafts:paragraph.flag`, `drafts:new.template_inactive`,
-`templates:editor.not_found_title`, `templates:editor.not_found_text`), plus 30 keys from its accessibility,
-administration and layout fixes (`common:nav.account` for the phone menu, `common:password_visibility`,
-`common:source.quoted`, the four `common:pagination.*` and seven `common:date_picker.*` control labels, the 13
-`admin:audit.targets.*` names, `admin:audit.actions.auth_login_mfa_pending`,
+selectable, plus `admin:usage.recent.illustrative_model` (2026-10-21: the *illustrative* label of the demo usage rows in
+the UI language), plus 14 keys from the 2026-10-27 UI audit (`auth:logout_failed`, `account:mfa.recovery_file_name`,
+`cases:empty_no_create`, `cases:dashboard.no_open_cases_hint_no_create`; the labels and hints of the document warnings
+`no_text`, `pdf_active_content` and `ocr_failed`, `documents:list.blocks`, `documents:list.blocks_hint` and
+`documents:viewer.block_count` for Word files, and `errors:empty_file`), plus 8 keys from the search and source-drawer
+fixes of the same audit (`documents:search.results_more`, `documents:search.common_words`,
+`documents:viewer.highlighted_search`, `common:source.open_numbered`, `common:source.open_deleted`,
+`common:source.document_deleted`, `common:source.deleted_badge`, `common:source.whole_passage`), plus
+`common:source.open_deleted_unnumbered` and `analysis:review.deleted_sources` from the same audit, plus 6 keys from its
+drafting and template fixes (`drafts:not_found_title`, `drafts:not_found_text`, `drafts:paragraph.flag`,
+`drafts:new.template_inactive`, `templates:editor.not_found_title`, `templates:editor.not_found_text`), plus 30 keys
+from its accessibility, administration and layout fixes (`common:nav.account` for the phone menu,
+`common:password_visibility`, `common:source.quoted`, the four `common:pagination.*` and seven `common:date_picker.*`
+control labels, the 13 `admin:audit.targets.*` names, `admin:audit.actions.auth_login_mfa_pending`,
 `admin:settings.vision_fallback_deployment_off_firm_on` and `admin:settings.profile_confirm_vision_off_deployment_off`),
 plus `drafts:review.deleted_sources` (2026-10-28, open bug OB-3: the review panel's note on paragraphs that cite a
 deleted document), plus 4 keys of the rupee display of 2026-10-28 (`admin:money.rate_hint`,
 `admin:settings.budget.label_inr`, `admin:settings.budget.errors.budget_range_inr`,
-`admin:settings.budget.errors.budget_whole_rupees`), plus 35 keys of the AI model and effort per feature of
-2026-10-28 (the 34 `admin:ai_models.*` keys of the settings card, among them 10 feature titles and hints and 5
-effort names, and `admin:audit.actions.firm_ai_model_settings_changed`), plus `common:ai_paused` (2026-10-30,
-follow-up FU-1: the notice and tooltip of the AI buttons while the firm's AI budget is used up), plus the 4
-`admin:usage.budget.notice.*` keys of the administrators' budget notice of 2026-10-30 (follow-up FU-2), plus 2
-keys of the AI budget alert of 2026-11-02 (FU-2: `admin:audit.actions.firm_ai_budget_threshold_reached` and
-`admin:jobs.kinds.budget_alert_email`), plus 7 keys of the output cap of 2026-11-02 (follow-up FU-4:
-`admin:ai_models.cap_hint` and the 6 `admin:usage.by_feature.*` keys of the table *Cut-off answers by feature*),
-minus `admin:ai_models.in_use`, which no component used and which was removed on 2026-11-02 (follow-up FU-10),
-plus 38 keys of batch drafting of 2026-11-03 (follow-up FU-8: the 25 `admin:batch_drafting.*` keys of the
-administrator's card, `admin:audit.actions.firm_ai_batch_drafting_changed`, `admin:jobs.kinds.draft_email`,
-`admin:usage.recent.batch` and `admin:usage.recent.batch_hint`, the 6 `drafts:generation.batch_*` keys of the
-lawyer's notice, and `errors:ai_batch_expired`, `errors:ai_batch_canceled` and `errors:ai_batch_unavailable`), plus
-16 keys of switching between signed-in accounts of 2026-11-04 (the 6 `common:nav.*` keys `switch_account`,
-`switch_failed`, `add_account`, `add_account_limit`, `signed_in_as` and `logout_all`; the 5 `auth:login.*` keys
-`add_title`, `add_subtitle`, `add_cancel`, `continue_as` and `other_account`; `auth:logged_out_switched`,
-`auth:logged_out_all` and `auth:logout_account_changed`; and `errors:account_changed` and
+`admin:settings.budget.errors.budget_whole_rupees`), plus 35 keys of the AI model and effort per feature of 2026-10-28
+(the 34 `admin:ai_models.*` keys of the settings card, among them 10 feature titles and hints and 5 effort names, and
+`admin:audit.actions.firm_ai_model_settings_changed`), plus `common:ai_paused` (2026-10-30, follow-up FU-1: the notice
+and tooltip of the AI buttons while the firm's AI budget is used up), plus the 4 `admin:usage.budget.notice.*` keys of
+the administrators' budget notice of 2026-10-30 (follow-up FU-2), plus 2 keys of the AI budget alert of 2026-11-02
+(FU-2: `admin:audit.actions.firm_ai_budget_threshold_reached` and `admin:jobs.kinds.budget_alert_email`), plus 7 keys of
+the output cap of 2026-11-02 (follow-up FU-4: `admin:ai_models.cap_hint` and the 6 `admin:usage.by_feature.*` keys of
+the table *Cut-off answers by feature*), minus `admin:ai_models.in_use`, which no component used and which was removed
+on 2026-11-02 (follow-up FU-10), plus 38 keys of batch drafting of 2026-11-03 (follow-up FU-8: the 25
+`admin:batch_drafting.*` keys of the administrator's card, `admin:audit.actions.firm_ai_batch_drafting_changed`,
+`admin:jobs.kinds.draft_email`, `admin:usage.recent.batch` and `admin:usage.recent.batch_hint`, the 6
+`drafts:generation.batch_*` keys of the lawyer's notice, and `errors:ai_batch_expired`, `errors:ai_batch_canceled` and
+`errors:ai_batch_unavailable`), plus 16 keys of switching between signed-in accounts of 2026-11-04 (the 6 `common:nav.*`
+keys `switch_account`, `switch_failed`, `add_account`, `add_account_limit`, `signed_in_as` and `logout_all`; the 5
+`auth:login.*` keys `add_title`, `add_subtitle`, `add_cancel`, `continue_as` and `other_account`;
+`auth:logged_out_switched`, `auth:logged_out_all` and `auth:logout_account_changed`; and `errors:account_changed` and
 `errors:account_limit_reached`), plus 2 keys of its review of the same day (`admin:audit.actions.auth_account_switched`,
 the audit log's label of a switch, and `documents:uploads.stopped_account_changed`, the notice that the uploads still
 waiting stopped because the browser switched to another account), plus 8 keys of 2026-11-05 (the five
 `account:mfa.new_codes*` keys of new recovery codes, `admin:audit.actions.auth_mfa_recovery_codes_regenerated`,
-`admin:audit.actions.invitation_expired` and `admin:jobs.retry_gone`), plus 7 keys of the permanent delete of a
-template of 2026-11-12 (FU-25: the 5 `templates:editor.*` keys `delete`, `delete_confirm_title`,
-`delete_confirm_text`, `deleted` and `in_use`, `errors:template_in_use` and `admin:audit.actions.template_deleted`),
-plus `admin:audit.actions.user_lock_expired` (2026-11-12, FU-29: the audit label of the CLI testing aid
-`expire-lock`). Both translations were machine-written on 2026-10-20 (Hindi by WP2a, Marathi by WP2b); the strings
-changed on 2026-10-21 for the English default (placeholder examples, missing-data marker hints, the illustrative
-label) were machine-written that day, and so were the Hindi and Marathi texts of the 2026-10-27 keys, of
+`admin:audit.actions.invitation_expired` and `admin:jobs.retry_gone`), plus 7 keys of the permanent delete of a template
+of 2026-11-12 (FU-25: the 5 `templates:editor.*` keys `delete`, `delete_confirm_title`, `delete_confirm_text`, `deleted`
+and `in_use`, `errors:template_in_use` and `admin:audit.actions.template_deleted`), plus
+`admin:audit.actions.user_lock_expired` (2026-11-12, FU-29: the audit label of the CLI testing aid `expire-lock`), plus
+77 keys of the hearing diary of 2026-11-16 (India profile: 69 `cases:*` keys, `common:nav.calendar` and 7 `admin:*`
+keys, listed below). Both translations were machine-written on 2026-10-20 (Hindi by WP2a, Marathi by WP2b); the strings
+changed on 2026-10-21 for the English default (placeholder examples, missing-data marker hints, the illustrative label)
+were machine-written that day, and so were the Hindi and Marathi texts of the 2026-10-27 keys, of
 `drafts:review.deleted_sources` (2026-10-28; native review pending, like the rest) and of the reworded
-`errors:alert.retry_after` (now a duration such as "15 minutes" instead of seconds),
-`errors:rate_limited` (no longer "wait a moment", which the named wait could contradict) and
-`documents:search.placeholder` (the en, hi and mr texts for a Hungarian-profile firm say how to search instead of
-naming translated terms that cannot match Hungarian documents). The Hindi and Marathi texts of the 4 rupee keys
-of 2026-10-28 and of the reworded `admin:usage.budget.disabled` (no longer "USD 0 budget", since these interfaces
-show rupees) were machine-written on 2026-10-28, **native review pending**. So were the Hindi and Marathi texts
-of the 35 AI model keys of 2026-10-28 (`admin:ai_models.*`, `admin:audit.actions.firm_ai_model_settings_changed`):
-machine-written, **native review pending**. The Hungarian texts of those keys were written with the English ones;
-"alaposság" renders *effort*. Model names (Claude Opus 5.5, Sonnet 5.5, Haiku 5.5) are product names and are not
-translated. The Hindi and Marathi texts of `common:ai_paused` (2026-10-30) were machine-written, **native review
-pending**: Hindi "जब तक कोई प्रशासक फ़र्म का AI बजट नहीं बढ़ाता, तब तक AI सुविधाएँ रोकी गई हैं।", Marathi "प्रशासक फर्मचे AI
-अंदाजपत्रक वाढवत नाहीत तोपर्यंत AI वैशिष्ट्ये थांबवलेली आहेत." (the Marathi *budget* term अंदाजपत्रक of section 4.1;
-प्रशासक for *administrator*, as in `errors:ai_budget_exceeded`). The Hungarian text was written with the English one.
-The Hindi and Marathi texts of the 4 budget notice keys of 2026-10-30 (`admin:usage.budget.notice.*`) are
-machine-written, **native review pending**; the Hungarian ones were written with the English ones and use
-*MI-költségkeret*, as the lawyers' `errors:ai_budget_exceeded` does.
+`errors:alert.retry_after` (now a duration such as "15 minutes" instead of seconds), `errors:rate_limited` (no longer
+"wait a moment", which the named wait could contradict) and `documents:search.placeholder` (the en, hi and mr texts for
+a Hungarian-profile firm say how to search instead of naming translated terms that cannot match Hungarian documents).
+The Hindi and Marathi texts of the 4 rupee keys of 2026-10-28 and of the reworded `admin:usage.budget.disabled` (no
+longer "USD 0 budget", since these interfaces show rupees) were machine-written on 2026-10-28, **native review
+pending**. So were the Hindi and Marathi texts of the 35 AI model keys of 2026-10-28 (`admin:ai_models.*`,
+`admin:audit.actions.firm_ai_model_settings_changed`): machine-written, **native review pending**. The Hungarian texts
+of those keys were written with the English ones; "alaposság" renders *effort*. Model names (Claude Opus 5.5, Sonnet
+5.5, Haiku 5.5) are product names and are not translated. The Hindi and Marathi texts of `common:ai_paused` (2026-10-30)
+were machine-written, **native review pending**: Hindi "जब तक कोई प्रशासक फ़र्म का AI बजट नहीं बढ़ाता, तब तक AI सुविधाएँ
+रोकी गई हैं।", Marathi "प्रशासक फर्मचे AI अंदाजपत्रक वाढवत नाहीत तोपर्यंत AI वैशिष्ट्ये थांबवलेली आहेत." (the Marathi
+*budget* term अंदाजपत्रक of section 4.1; प्रशासक for *administrator*, as in `errors:ai_budget_exceeded`). The Hungarian
+text was written with the English one. The Hindi and Marathi texts of the 4 budget notice keys of 2026-10-30
+(`admin:usage.budget.notice.*`) are machine-written, **native review pending**; the Hungarian ones were written with the
+English ones and use *MI-költségkeret*, as the lawyers' `errors:ai_budget_exceeded` does.
 
 The Hindi and Marathi texts of the 2 AI budget alert keys of 2026-11-02 are machine-written, **native review
 pending**: `admin:audit.actions.firm_ai_budget_threshold_reached` Hindi "मासिक AI बजट का 90% या 100% उपयोग हुआ",
@@ -265,6 +263,36 @@ Hindi "साइन-इन लॉक की अवधि समाप्त क�
 कमांड, चाचणी आदेश and *tesztparancs*) and `user_unlocked` (*sign-in lock* is साइन-इन लॉक, साइन इन लॉक and
 *bejelentkezési zárolás*); the Hindi and Marathi texts are machine-written, **native review pending**, and the
 Hungarian one was written with the English one.
+
+The 77 keys of the hearing diary and calendar of 2026-11-16 (India profile; the owner's decision in
+[USER_DECISIONS.md](design/indic/USER_DECISIONS.md)) are: the tab `cases:tabs.hearings`; the seven court fields
+`cases:fields.court_name` to `opposing_advocate`; the 9 `cases:court.*` keys (the card title, placeholders, the CNR hint
+and `hall_value`); the 3 `cases:validation.*` keys `cnr`, `hearing_day` and `hearing_time`; the 37 `cases:hearings.*`
+keys of the diary, its dialog and its fields; the 12 `cases:calendar.*` keys of the calendar page; `common:nav.calendar`;
+and in `admin` the 4 audit labels `case_hearing_added`, `case_hearing_updated`, `case_hearing_deleted` and
+`hearing_calendar_downloaded`, the target `admin:audit.targets.hearing`, the filter group
+`admin:audit.prefixes.hearing` and the job kind `admin:jobs.kinds.hearing_reminder`. Their Hindi and Marathi texts
+are machine-written, **native review pending**; the Hungarian ones were written with the English ones (a Hungarian
+firm never sees them, but a user of an India firm may choose Magyar). The terms: *hearing* is सुनवाई (pl. सुनवाइयाँ)
+in Hindi, सुनावणी (pl. सुनावण्या) in Marathi and *tárgyalás* in Hungarian; *next hearing* अगली सुनवाई, पुढील सुनावणी,
+*következő tárgyalás*; *outcome* परिणाम, निष्कर्ष, *eredmény*; *purpose* प्रयोजन, उद्देश, *tárgy*; *court hall*
+न्यायालय कक्ष in both Devanagari languages and *tárgyalóterem*; *calendar* कैलेंडर, कॅलेंडर, *naptár*; *CNR number*
+keeps the Latin letters (CNR संख्या, CNR क्रमांक, *CNR-szám*); *court* stays न्यायालय (§4.2); *opposing advocate*
+विरोधी पक्ष के अधिवक्ता and विरुद्ध पक्षाचे वकील, from *opposing party* and *advocate* of §4.1; *case diary* मामले की डायरी and
+प्रकरणाची दैनंदिनी (verify). Counts are phrased without plural forms (`hearings: {{count}}`, `+{{count}} more`), as
+elsewhere. Sentences end with the danda in Hindi and the full stop in Marathi.
+
+**Texts outside the interface bundles: the hearing reminder e-mail and the calendar files.** The e-mail the worker
+sends the evening before a hearing (2026-11-16, India profile) is written in each member's interface language from
+`backend/verdictum/services/hearing_reminders.py` (`TEXTS`, one `ReminderTexts` per language): the subject (Hindi
+"कल की सुनवाइयाँ, {date}", Marathi "उद्याच्या सुनावण्या, {date}", Hungarian "Holnapi tárgyalások, {date}"), the opening
+sentence, *time not set*, *court hall*, the labels *Open the case's hearings*, *Firm* and *Your calendar*, a
+confidentiality note (the e-mail names no case and no party) and the closing line; the greetings are those of the
+other e-mails. The `.ics` files of *Add to my calendar* carry their own labels from
+`backend/verdictum/services/hearing_calendar.py` (`TEXTS`: the calendar name, *Hearing: <title>*, *Court hall*,
+*Purpose*, *Case number*, *CNR number*, *Judge*, *Open in Verdictum*). The Hindi and Marathi texts of both are
+machine-written, **native review pending**; `backend/tests/test_hearing_reminders.py` checks that the Hindi e-mail
+ends its sentences with the danda and the Marathi one has none.
 
 **Texts outside the interface bundles: the batch-draft e-mail.** The e-mail to the lawyer whose batch draft is ready
 or could not be finished (2026-11-03, FU-8) is written in the lawyer's interface language from

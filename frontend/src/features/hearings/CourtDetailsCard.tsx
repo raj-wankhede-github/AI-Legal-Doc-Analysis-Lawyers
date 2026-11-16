@@ -1,0 +1,76 @@
+import { Anchor, Card, DataList, Group, Stack, Text, Title, useMantineTheme } from '@mantine/core';
+import { useMediaQuery } from '@mantine/hooks';
+import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
+import type { CaseDetail } from '../../api/cases';
+import { casePath } from '../cases/caseUtils';
+import { formatHearingDay, formatHearingTime } from './hearingUtils';
+
+const TEXT_FIELDS = ['court_name', 'court_case_number', 'cnr_number', 'judge_name', 'court_hall'] as const;
+
+/**
+ * The court details and the next hearing of a case on its overview (India profile). The next
+ * hearing (day and time) is case metadata, so a firm administrator who is no member sees it too;
+ * the diary itself is on the *Hearings* tab.
+ */
+export function CourtDetailsCard({ caseData }: { caseData: CaseDetail }) {
+  const { t, i18n } = useTranslation('cases');
+  const language = i18n.resolvedLanguage;
+  const theme = useMantineTheme();
+  const phone = useMediaQuery(`(max-width: ${theme.breakpoints.xs})`) === true;
+  const notSet = (
+    <Text span c="dimmed">
+      {t('common:not_set')}
+    </Text>
+  );
+  const next = caseData.next_hearing;
+  return (
+    <Card data-testid="court-details-card">
+      <Stack gap="md">
+        <Group justify="space-between" align="center" wrap="wrap">
+          <Title order={3} size="h4">
+            {t('court.title')}
+          </Title>
+          {caseData.my_role !== null && (
+            <Anchor component={Link} to={casePath(caseData.id, 'hearings')} size="sm">
+              {t('hearings.open_diary')}
+            </Anchor>
+          )}
+        </Group>
+        <DataList withDivider labelWidth="170px" orientation={phone ? 'vertical' : 'horizontal'}>
+          <DataList.Item data-testid="next-hearing-row">
+            <DataList.ItemLabel>{t('hearings.next')}</DataList.ItemLabel>
+            <DataList.ItemValue>
+              {next ? (
+                <Text span fw={600}>
+                  {formatHearingDay(next.hearing_date, language)}
+                  {next.hearing_time ? `, ${formatHearingTime(next.hearing_time, language)}` : ''}
+                </Text>
+              ) : (
+                <Text span c="dimmed">
+                  {t('hearings.no_next')}
+                </Text>
+              )}
+            </DataList.ItemValue>
+          </DataList.Item>
+          {TEXT_FIELDS.map((field) => (
+            <DataList.Item key={field}>
+              <DataList.ItemLabel>{t(`fields.${field}`)}</DataList.ItemLabel>
+              <DataList.ItemValue>{caseData[field] || notSet}</DataList.ItemValue>
+            </DataList.Item>
+          ))}
+          <DataList.Item>
+            <DataList.ItemLabel>{t('fields.filing_date')}</DataList.ItemLabel>
+            <DataList.ItemValue>
+              {caseData.filing_date ? formatHearingDay(caseData.filing_date, language) : notSet}
+            </DataList.ItemValue>
+          </DataList.Item>
+          <DataList.Item>
+            <DataList.ItemLabel>{t('fields.opposing_advocate')}</DataList.ItemLabel>
+            <DataList.ItemValue>{caseData.opposing_advocate || notSet}</DataList.ItemValue>
+          </DataList.Item>
+        </DataList>
+      </Stack>
+    </Card>
+  );
+}

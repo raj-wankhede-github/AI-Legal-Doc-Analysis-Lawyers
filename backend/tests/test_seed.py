@@ -52,6 +52,7 @@ from verdictum.models import (
     Draft,
     DraftVersion,
     Firm,
+    Hearing,
     Invitation,
     Job,
     QAExchange,
@@ -424,6 +425,19 @@ def test_timeline_counts_working_days_and_keeps_order() -> None:
     assert timeline.shift(real + timedelta(seconds=2)) == timeline.at((10, 9, 0)) + timedelta(seconds=2)
     assert timeline.shift(real + timedelta(seconds=7)) == timeline.at((2, 9, 0)) + timedelta(seconds=2)
     assert timeline.shift(real - timedelta(seconds=1)) == timeline.at((10, 9, 0)) - timedelta(seconds=1)
+
+
+def test_timeline_days_of_hearings_skip_weekends_both_ways() -> None:
+    friday = seed_seeder.Timeline(today=date(2026, 10, 16))
+    assert friday.day(0) == date(2026, 10, 16)
+    assert friday.day(1) == date(2026, 10, 19)  # Monday
+    assert friday.day(-5) == date(2026, 10, 9)
+    saturday = seed_seeder.Timeline(today=date(2026, 10, 17))
+    assert (saturday.day(0), saturday.day(1), saturday.day(-1)) == (
+        date(2026, 10, 17),
+        date(2026, 10, 19),
+        date(2026, 10, 16),
+    )
 
 
 def test_seeded_firms_are_isolated_through_the_api(
@@ -886,6 +900,37 @@ def test_the_indian_demo_firm_contract(app: FastAPI, db: Session, settings: Sett
     assert (case.client_name, case.opposing_party) == (facts.CLIENT.en, facts.DRAWER.en)
     assert {c.content_language for c in cases.values()} == {"en"}
 
+    # court details and hearing diaries (India profile): the bail case and the consumer complaint, dated
+    # around the seed day so that the diary and the calendar always show past and coming hearings
+    timeline = seed_seeder.Timeline(today=started.date())
+    by_title = {c.title.split(" – ")[0]: c for c in cases.values()}
+    bail, consumer = by_title["State v. Amit Pawar"], by_title["Joshi v. Namuna Motors (fictional)"]
+    assert (bail.court_case_number, bail.cnr_number, bail.court_hall) == (
+        "Bail Application 1187/2026",
+        "MHPU010011872026",
+        "12",
+    )
+    assert consumer.court_name and consumer.filing_date is not None and consumer.judge_name is None
+    assert case.court_name is None  # the sample case is still before filing
+    diary = {
+        (h.case_id, h.hearing_date): h for h in db.scalars(select(Hearing).where(Hearing.firm_id == firm.id))
+    }
+    assert set(diary) == {
+        (bail.id, timeline.day(-3)),
+        (bail.id, timeline.day(1)),
+        (bail.id, timeline.day(9)),
+        (consumer.id, timeline.day(-8)),
+        (consumer.id, timeline.day(3)),
+    }
+    assert diary[(bail.id, timeline.day(-3))].outcome.startswith("Adjourned")
+    tomorrow = diary[(bail.id, timeline.day(1))]
+    assert (tomorrow.hearing_time.isoformat(), tomorrow.purpose, tomorrow.outcome) == (
+        "11:30:00",
+        "Arguments on bail",
+        None,
+    )
+    assert diary[(bail.id, timeline.day(9))].hearing_time is None
+
     # documents in upload order, each in its own language (chunks too)
     manifest = json.loads((IN_SAMPLES / "manifest.json").read_text(encoding="utf-8"))
     documents = {
@@ -984,6 +1029,7 @@ def test_the_indian_demo_firm_contract(app: FastAPI, db: Session, settings: Sett
         "firm.defaults_installed": 1,
         "case.created": 4,
         "case.member.added": 5,
+        "case.hearing.added": 5,
         "document.uploaded": 5,
         "analysis.requested": 3,
         "qa.asked": 4,

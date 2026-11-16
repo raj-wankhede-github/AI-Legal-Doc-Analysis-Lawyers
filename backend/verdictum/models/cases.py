@@ -1,17 +1,32 @@
-"""Cases and case membership (the unit of access control for case content)."""
+"""Cases, case membership (the unit of access control for case content) and the hearing diary of a case.
+
+The court details of a case (``court_name`` to ``opposing_advocate``) and its hearings are used by firms of
+the India legal profile only (the owner's decision of 2026-11-16, ``docs/design/indic/USER_DECISIONS.md``); in
+a Hungarian firm they stay empty.
+"""
 
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime, time
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, String, Text, UniqueConstraint
+from sqlalchemy import CheckConstraint, Date, ForeignKey, Index, String, Text, Time, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from verdictum.db import Base, utcnow_default
 
 CASE_STATUSES = ("open", "closed", "archived")
 CASE_ROLES = ("viewer", "editor", "owner")
+# The court details of a case: set only in firms whose legal profile keeps a hearing diary (India).
+COURT_FIELDS = (
+    "court_name",
+    "court_case_number",
+    "cnr_number",
+    "judge_name",
+    "court_hall",
+    "filing_date",
+    "opposing_advocate",
+)
 
 
 class Case(Base):
@@ -34,6 +49,15 @@ class Case(Base):
     status: Mapped[str] = mapped_column(String(20), default="open")
     # Default language of new uploads; also the output language of analysis and Q&A in IN-profile firms.
     content_language: Mapped[str] = mapped_column(String(5), default="hu", server_default="hu")
+    # Court details, typed by hand (India profile; revision 0007). ``cnr_number`` is the 16-character CNR of
+    # eCourts, stored in capitals without spaces or hyphens.
+    court_name: Mapped[str | None] = mapped_column(String(300), default=None)
+    court_case_number: Mapped[str | None] = mapped_column(String(100), default=None)
+    cnr_number: Mapped[str | None] = mapped_column(String(16), default=None)
+    judge_name: Mapped[str | None] = mapped_column(String(300), default=None)
+    court_hall: Mapped[str | None] = mapped_column(String(100), default=None)
+    filing_date: Mapped[date | None] = mapped_column(Date, default=None)
+    opposing_advocate: Mapped[str | None] = mapped_column(String(300), default=None)
     created_by_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(default=utcnow_default)
     updated_at: Mapped[datetime] = mapped_column(default=utcnow_default, onupdate=utcnow_default)
@@ -61,3 +85,28 @@ class CaseMember(Base):
     created_at: Mapped[datetime] = mapped_column(default=utcnow_default)
 
     case: Mapped[Case] = relationship(back_populates="members", lazy="select")
+
+
+class Hearing(Base):
+    """One hearing of a case: its day, optional start time, purpose and, once held, its outcome.
+
+    ``hearing_date`` and ``hearing_time`` are the court's local day and time (the timezone of the firm's legal
+    profile, Asia/Kolkata for India). ``reminder_queued_at`` is when the worker queued the e-mail reminder of
+    the day before (``services/hearing_reminders.py``); moving the hearing to another day or time clears it,
+    so the new day gets its own reminder.
+    """
+
+    __tablename__ = "hearings"
+    __table_args__ = (Index("ix_hearings_firm_date", "firm_id", "hearing_date"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    firm_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("firms.id", ondelete="CASCADE"), index=True)
+    case_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("cases.id", ondelete="CASCADE"), index=True)
+    hearing_date: Mapped[date] = mapped_column(Date)
+    hearing_time: Mapped[time | None] = mapped_column(Time, default=None)
+    purpose: Mapped[str | None] = mapped_column(String(300), default=None)
+    outcome: Mapped[str | None] = mapped_column(Text, default=None)
+    reminder_queued_at: Mapped[datetime | None] = mapped_column(default=None)
+    created_by_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow_default)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow_default, onupdate=utcnow_default)

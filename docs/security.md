@@ -377,6 +377,22 @@ Since 2026-11-02 the moment a firm first reaches 90% and 100% of its monthly AI 
 | No header injection: subjects and recipients are put on one line; the sender is validated at start-up | `services/mail.py::build_message`, `config.py` | `test_budget_alerts.py::test_messages_keep_header_values_on_one_line`, `test_config.py::test_invalid_smtp_settings_are_rejected` |
 | Nothing private in logs or job errors: addresses, names, subjects, bodies, amounts and the password are never logged; job errors are fixed texts with a code, never the mail server's reply (which can echo an address) | `services/mail.py`, `services/budget_alerts.py` | `test_budget_alerts.py::test_the_job_mails_each_active_admin_once_in_their_language`, `::test_a_refused_address_fails_the_job_after_mailing_the_others`, `::test_mail_errors_are_classified_without_server_text` |
 
+### Hearing diary, calendar files and hearing reminders (India profile)
+
+Since 2026-11-16 firms of the India legal profile keep the court details of a case and its hearings (table
+`hearings`, migration `0007`; [API §2.5.1](api.md#251-hearing-diary-and-calendar-india-profile)), see them in a
+calendar, download them as `.ics` files and get an e-mail the evening before a hearing.
+
+| Control | Code | Proving tests |
+|---|---|---|
+| Tenant table: `firm_id` filter in the code and RLS `tenant_isolation` (ENABLE + FORCE) with grants like every tenant table | `backend/alembic/versions/0007_court_details_and_hearings.py`, `services/hearings.py` | `test_postgres_rls.py` (one hearing per seeded firm), `test_migrations.py::test_offline_sql_of_0007_adds_the_court_columns_and_the_hearing_table_with_rls_and_grants`, `::test_postgres_downgrade_0007_restores_the_exact_0006_schema` |
+| Only India-profile firms: every hearing endpoint answers `404` elsewhere, and a court detail is refused there (`not_available`), so a Hungarian firm's behaviour does not change | `services/hearings.require_hearing_diary`, `services/cases._check_court_details`, `languages.ProfileSpec.hearing_diary` | `test_hearings_api.py::test_every_hearing_endpoint_answers_404_in_a_hungarian_firm`, `::test_a_hungarian_firm_has_no_court_details_and_no_next_hearing` |
+| Case content rules: members read, editors and owners write; a firm admin without membership gets `404` (purposes and outcomes are content) and sees only the next hearing's day and time in the case metadata; a hearing of another case or firm is `404` | `api/hearings.py` (`get_case_for_user` without admin metadata), `services/hearings.get_hearing` | `test_hearings_api.py::test_members_read_editors_write_and_everyone_else_gets_404`, `::test_a_hearing_of_another_case_is_not_found_through_this_case`, `::test_the_case_list_and_detail_show_the_next_hearing` |
+| The calendar shows only the caller's member cases, also for a firm admin | `services/hearings.member_hearings` | `test_hearings_api.py::test_the_calendar_shows_the_hearings_of_the_callers_cases_in_the_range` |
+| Audit without content: added, changed and deleted hearings and `.ics` downloads are audited with days, field names and counts, never the purpose or outcome text | `services/hearings.py`, `api/hearings.py` | `test_hearings_api.py::test_the_audit_trail_records_days_and_field_names_but_no_text`, `::test_one_hearing_downloads_as_an_ics_file_in_the_users_language` |
+| `.ics` files: text values escaped (no injected properties or events), lines folded without splitting a character, served as an attachment with `nosniff`. The file names the case: the user downloads it for their own calendar and decides where it goes | `services/ics.py`, `services/hearing_calendar.py` | `test_ics.py::test_text_values_are_escaped`, `::test_long_lines_fold_at_75_octets_without_splitting_a_character` |
+| Reminder e-mails name no case, party or purpose (court, court hall, time and links only), go only to active members of open cases in the job's firm, one e-mail per member and day; a hearing is claimed once (`UPDATE … RETURNING`), also with two workers; nothing private is logged | `services/hearing_reminders.py` | `test_hearing_reminders.py::test_each_member_gets_one_email_without_the_case_title`, `::test_tomorrows_hearings_of_open_cases_are_queued_once_per_member`, `::test_a_user_of_another_firm_in_the_payload_is_never_mailed`, `test_postgres_rls.py::test_hearing_reminders_are_queued_per_firm_as_the_app_role` |
+
 The LLM controls are catalogued in [their own section](#llm-security-owasp-top-10-for-llm-applications-2025).
 
 ## Tenant isolation
@@ -426,9 +442,9 @@ is used for development and tests and refused in production, the application lay
   Without a tenant, these tables return **zero rows** and reject writes. `FORCE` applies the policy to the
   table owner as well.
 
-| RLS-protected (13) | Exempt (6) and why |
+| RLS-protected (15) | Exempt (6) and why |
 |---|---|
-| `taxonomy_items`, `cases`, `case_members`, `documents`, `document_pages`, `chunks`, `analysis_runs`, `qa_exchanges`, `templates`, `drafts`, `draft_versions`, `ai_usage`, `audit_events` | `firms`, `users`: login looks users up by e-mail, and session resolution loads user and firm before the tenant is known. `auth_sessions`: the session cookie is resolved before the tenant is known. `invitations`: the public link is resolved by token hash. `rate_limit_buckets`: has no `firm_id` (keyed by IP or account hash). `jobs`: the worker claims due jobs of all firms (`FOR UPDATE SKIP LOCKED`), then scopes the handler session to `job.firm_id`. |
+| `taxonomy_items`, `cases`, `case_members`, `documents`, `document_pages`, `chunks`, `analysis_runs`, `qa_exchanges`, `templates`, `drafts`, `draft_versions`, `ai_usage`, `audit_events`, `firm_budget_alerts` (migration `0005`), `hearings` (migration `0007`) | `firms`, `users`: login looks users up by e-mail, and session resolution loads user and firm before the tenant is known. `auth_sessions`: the session cookie is resolved before the tenant is known. `invitations`: the public link is resolved by token hash. `rate_limit_buckets`: has no `firm_id` (keyed by IP or account hash). `jobs`: the worker claims due jobs of all firms (`FOR UPDATE SKIP LOCKED`), then scopes the handler session to `job.firm_id`. |
 
 On the exempt tables the application filters by `firm_id` explicitly. Admin reads of `jobs` always do so
 (tested in `test_admin_jobs.py::test_list_jobs_filters_paginates_and_is_firm_scoped`).
@@ -683,13 +699,17 @@ case.
 | Finalise a draft or reopen a final draft | `PATCH /api/drafts/{id}` (`status`) | No (403) | No (403) | Yes | No (404) |
 | Export a version to DOCX (audited) | `GET /api/drafts/{id}/versions/{n}/export.docx` | No (403) | Yes | Yes | No (404) |
 | Delete a draft | `DELETE /api/drafts/{id}` | No (403) | No (403) | Yes | No (404) |
-| Update or delete the case | `PATCH/DELETE /api/cases/{id}` | No (403) | No (403) | Yes | No (403: case visible, role insufficient) |
+| List hearings, download a hearing as `.ics` (India profile; 404 elsewhere) | `GET …/hearings`, `GET …/hearings/{id}/calendar.ics` | Yes | Yes | Yes | No (404) |
+| Add, change or delete a hearing, record its outcome (India profile) | `POST/PATCH/DELETE …/hearings[/{id}]` | No (403) | Yes | Yes | No (404) |
+| Update or delete the case (the court details too) | `PATCH/DELETE /api/cases/{id}` | No (403) | No (403) | Yes | No (403: case visible, role insufficient) |
 | Add or change members | `POST/PATCH …/members` | No (403) | No (403) | Yes | Yes |
 | Remove a member | `DELETE …/members/{user_id}` | self only | self only | Yes | Yes |
 
 Notes:
 
 - A non-member who is not an admin gets `404` for **everything** in the case, including metadata.
+- The calendar (`GET /api/hearings`, `GET /api/hearings/upcoming.ics`) holds only the caller's member cases, for
+  every role.
 - An admin who is a member gets their case role for content, and admin rights for metadata and members.
 - The last owner of a case cannot leave, be removed or be demoted (`409 last_owner`). The last active admin of
   a firm cannot be demoted or deactivated (`409 last_admin`). An admin cannot deactivate themselves.

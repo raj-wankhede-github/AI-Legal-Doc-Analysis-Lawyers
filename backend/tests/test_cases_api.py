@@ -40,10 +40,21 @@ CASE_KEYS = {
     "content_language",
     "my_role",
     "document_count",
+    "next_hearing",
     "created_at",
     "updated_at",
 }
-DETAIL_KEYS = CASE_KEYS | {"opposing_party", "description", "created_by", "members", "counts"}
+# The court details (null outside the India profile, revision 0007).
+COURT_KEYS = {
+    "court_name",
+    "court_case_number",
+    "cnr_number",
+    "judge_name",
+    "court_hall",
+    "filing_date",
+    "opposing_advocate",
+}
+DETAIL_KEYS = CASE_KEYS | COURT_KEYS | {"opposing_party", "description", "created_by", "members", "counts"}
 
 
 def _client_for(make_client, user):

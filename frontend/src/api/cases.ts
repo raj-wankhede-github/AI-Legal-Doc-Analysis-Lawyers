@@ -12,7 +12,7 @@ import {
   type QueryClient,
 } from '@tanstack/react-query';
 import { api, apiPath } from './client';
-import type { CaseRole, ContentLanguage, Id, IsoDateTime, Paginated, UserRef } from './types';
+import type { CaseRole, ContentLanguage, Id, IsoDate, IsoDateTime, Paginated, UserRef } from './types';
 
 // ---------------------------------------------------------------------------------------------
 // Types (field names mirror the backend JSON)
@@ -23,6 +23,16 @@ export const CASE_STATUSES: readonly CaseStatus[] = ['open', 'closed', 'archived
 
 export function isCaseStatus(value: unknown): value is CaseStatus {
   return typeof value === 'string' && (CASE_STATUSES as readonly string[]).includes(value);
+}
+
+/**
+ * The first hearing of a case from today on (India profile; `null` elsewhere and when none is
+ * scheduled): the court's local day and, when known, its time `HH:MM`.
+ */
+export interface NextHearing {
+  id: Id;
+  hearing_date: IsoDate;
+  hearing_time: string | null;
 }
 
 /** Row of `GET /api/cases`. `my_role` is `null` for firm admins who are not members. */
@@ -41,6 +51,7 @@ export interface CaseSummary {
    * of AI answers (one of the firm's output languages; always `hu` in Hungarian firms).
    */
   content_language: ContentLanguage;
+  next_hearing: NextHearing | null;
   created_at: IsoDateTime;
   updated_at: IsoDateTime;
 }
@@ -57,8 +68,32 @@ export interface CaseCounts {
   questions: number;
 }
 
+/** Court details of a case (India profile; always `null` in Hungarian firms). */
+export interface CourtDetails {
+  court_name: string | null;
+  court_case_number: string | null;
+  /** The 16-character CNR number of eCourts, in capitals without separators. */
+  cnr_number: string | null;
+  judge_name: string | null;
+  court_hall: string | null;
+  filing_date: IsoDate | null;
+  opposing_advocate: string | null;
+}
+
+export type CourtField = keyof CourtDetails;
+
+export const COURT_FIELDS: readonly CourtField[] = [
+  'court_name',
+  'court_case_number',
+  'cnr_number',
+  'judge_name',
+  'court_hall',
+  'filing_date',
+  'opposing_advocate',
+];
+
 /** `GET /api/cases/{id}`. */
-export interface CaseDetail extends CaseSummary {
+export interface CaseDetail extends CaseSummary, CourtDetails {
   opposing_party: string | null;
   description: string | null;
   created_by: UserRef | null;
@@ -88,6 +123,13 @@ export interface CreateCaseRequest {
   description?: string;
   /** Omitted: the firm's default content language. */
   content_language?: ContentLanguage;
+  court_name?: string;
+  court_case_number?: string;
+  cnr_number?: string;
+  judge_name?: string;
+  court_hall?: string;
+  filing_date?: IsoDate;
+  opposing_advocate?: string;
 }
 
 /** Partial update (owner). `null` clears an optional field. */
@@ -101,6 +143,13 @@ export interface UpdateCaseRequest {
   description?: string | null;
   status?: CaseStatus;
   content_language?: ContentLanguage;
+  court_name?: string | null;
+  court_case_number?: string | null;
+  cnr_number?: string | null;
+  judge_name?: string | null;
+  court_hall?: string | null;
+  filing_date?: IsoDate | null;
+  opposing_advocate?: string | null;
 }
 
 export interface AddMemberRequest {

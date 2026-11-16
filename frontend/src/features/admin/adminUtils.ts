@@ -26,15 +26,18 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 /** Codes coming from the API that may be used inside i18n keys (no `:`/spaces/key injection). */
 const CODE_PATTERN = /^[a-z][a-z0-9_.]{0,99}$/;
 
-/** True for a real calendar date in strict `YYYY-MM-DD` form between 2000 and 2999 (server range). */
-export function isIsoDate(value: string | null | undefined): value is string {
+/**
+ * True for a real calendar date in strict `YYYY-MM-DD` form between `minYear` (default 2000, the
+ * range of the audit and usage filters) and 2999.
+ */
+export function isIsoDate(value: string | null | undefined, minYear = 2000): value is string {
   if (!value) return false;
   const match = ISO_DATE_PATTERN.exec(value);
   if (!match) return false;
   const year = Number(match[1]);
   const month = Number(match[2]);
   const day = Number(match[3]);
-  if (year < 2000 || year > 2999) return false;
+  if (year < minYear || year > 2999) return false;
   const date = new Date(Date.UTC(year, month - 1, day));
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
@@ -104,7 +107,7 @@ function addDays(date: Date, days: number): Date {
  * are UTC days). `short` gives `10. 07.` / `07/10` style axis labels.
  */
 export function formatIsoDay(iso: string, language?: string, style: 'long' | 'short' = 'long'): string {
-  if (!isIsoDate(iso)) return iso;
+  if (!isIsoDate(iso, 1900)) return iso;
   const options: Intl.DateTimeFormatOptions =
     style === 'short'
       ? { month: '2-digit', day: '2-digit', timeZone: 'UTC' }
@@ -117,7 +120,7 @@ export function formatIsoDay(iso: string, language?: string, style: 'long' | 'sh
  * `2026. október` (Hungarian puts the year first and writes the month in lower case), `अक्तूबर 2026`.
  */
 export function formatIsoMonth(iso: string, language?: string): string {
-  if (!isIsoDate(iso)) return iso;
+  if (!isIsoDate(iso, 1900)) return iso;
   return new Intl.DateTimeFormat(intlLocale(language), { year: 'numeric', month: 'long', timeZone: 'UTC' }).format(
     new Date(`${iso}T00:00:00Z`),
   );
@@ -426,6 +429,7 @@ export const AUDIT_ACTION_PREFIXES = [
   'case.',
   'document.',
   'draft.',
+  'hearing.',
   'user.',
   'settings.',
   'firm.',
@@ -451,6 +455,7 @@ export const AUDIT_TARGET_TYPES = [
   'document',
   'draft',
   'firm',
+  'hearing',
   'invitation',
   'job',
   'qa_exchange',
