@@ -143,7 +143,7 @@ import {
 import { cliAvailable, runCli } from './support-cli';
 import { auditIds, newAuditEntries, openAdminPage, pickDay, shiftDay } from './support-g2';
 import { cleanUpNow, deferCaseDeletion, dialogNamed } from './support-g3';
-import { DANDA, hasDevanagari, IN_ADMIN, IN_ADVOCATE, IN_CLERK } from './support-g4';
+import { DANDA, expectCaseListFits, hasDevanagari, IN_ADMIN, IN_ADVOCATE, IN_CLERK } from './support-g4';
 import {
   type CaughtMessage,
   checkMailCatcher,
@@ -1768,6 +1768,12 @@ test('51 hearing diary: court details, a hearing and its outcome, the calendar a
       const caseRow = page.getByTestId('case-row').filter({ hasText: DIARY_CASE.reference });
       await expect(caseRow.getByTestId('case-next-hearing')).toContainText(day, { timeout: CONTENT_TIMEOUT });
       await expect(caseRow.getByTestId('case-next-hearing')).toContainText(NEXT_TIME);
+      // With its Next hearing column the list fits its card, at 1440 px and at 1366 px, a common laptop width (OB-28).
+      await expectCaseListFits(page, 'the cases list of the Indian firm');
+      const viewport = page.viewportSize();
+      await page.setViewportSize({ width: 1366, height: 768 });
+      await expectCaseListFits(page, 'the cases list of the Indian firm');
+      if (viewport) await page.setViewportSize(viewport);
 
       // The month of the firm's today (the browser's time zone, Europe/Budapest, may be on another day).
       await page.goto(`/calendar?month=${today.slice(0, 7)}`);

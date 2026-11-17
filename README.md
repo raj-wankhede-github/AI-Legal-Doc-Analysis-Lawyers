@@ -83,8 +83,8 @@ can pick another interface language from the dropdown at the top right.
 ### Cases
 
 The case list with a search across the documents of all the user's cases, a status filter and filters by case
-type and procedural stage: each case with its number, client, case type, procedural stage, next hearing, the
-user's role in it and its document count; most columns sort.
+type and procedural stage: each case with its number, client, case type, procedural stage, next hearing and
+document count, and the user's role in it under its title; most columns sort.
 
 ![Case list with four open cases, their clients, case types, procedural stages and roles](docs/images/screenshots-in/en/01-cases-list.png)
 

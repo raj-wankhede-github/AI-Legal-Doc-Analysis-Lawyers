@@ -67,7 +67,8 @@ describe('CasesPage', () => {
     const table = await screen.findByRole('table');
     await within(table).findAllByTestId('case-row');
     expect(within(table).queryByTestId('case-next-hearing')).not.toBeInTheDocument();
-    expect(within(table).getAllByRole('columnheader')).toHaveLength(8);
+    // Title, number, client, case type, stage, documents, last change: the role is under the title (OB-28).
+    expect(within(table).getAllByRole('columnheader')).toHaveLength(7);
   });
 
   it('sorts by a clicked column header, kept in the address, and turns the order around on a second click', async () => {
@@ -79,8 +80,9 @@ describe('CasesPage', () => {
     expect(lastListQuery(api).has('order')).toBe(false);
     const updated = within(table).getByRole('columnheader', { name: 'Utoljára módosítva' });
     expect(updated).toHaveAttribute('aria-sort', 'descending');
-    // Role and document count are not sortable.
-    expect(within(within(table).getByRole('columnheader', { name: 'Saját szerepkör' })).queryByRole('button')).toBeNull();
+    // The document count is not sortable, and the role has no column (it is under the title, OB-28).
+    expect(within(within(table).getByRole('columnheader', { name: 'Dokumentumok' })).queryByRole('button')).toBeNull();
+    expect(within(table).queryByRole('columnheader', { name: 'Saját szerepkör' })).toBeNull();
 
     await user.click(within(table).getByRole('button', { name: 'Ügy megnevezése' }));
     await waitFor(() => expect(lastListQuery(api).get('sort')).toBe('title'));
@@ -167,11 +169,17 @@ describe('CasesPage', () => {
     expect(first.getByText('KT/2026/0412')).toBeInTheDocument();
     expect(await first.findByText('Polgári jog')).toBeInTheDocument();
     expect(first.getByText('Peren kívüli szakasz')).toBeInTheDocument();
-    expect(first.getByText('Tulajdonos')).toBeInTheDocument();
+    // The role is a badge under the title, in the title's cell, read out with its label (OB-28).
+    const firstTitleCell = within(first.getAllByRole('cell')[0]!);
+    expect(firstTitleCell.getByText('Tulajdonos')).toBeInTheDocument();
+    expect(firstTitleCell.getByText('Saját szerepkör: Tulajdonos')).toBeInTheDocument();
+    expect(firstTitleCell.getByText('Tulajdonos').closest('[aria-hidden="true"]')).not.toBeNull();
     const second = within(rows[1]!);
     expect(second.getByText('Munkajog')).toBeInTheDocument();
-    expect(second.getByText('Nem tag')).toBeInTheDocument();
-    expect(second.getByText('Lezárt')).toBeInTheDocument();
+    const secondTitleCell = within(second.getAllByRole('cell')[0]!);
+    expect(secondTitleCell.getByText('Nem tag')).toBeInTheDocument();
+    expect(secondTitleCell.getByText('Lezárt')).toBeInTheDocument();
+    expect(second.getAllByRole('cell')).toHaveLength(7);
     expect(screen.getByText('Összesen: 2 ügy')).toBeInTheDocument();
 
     const query = lastListQuery(api);

@@ -376,8 +376,13 @@ The cases list is `CasesPage.tsx`, with `CasesTable.tsx` and `CreateCaseModal.ts
 
 **The list**
 
-- A searchable, paginated table with the columns *Ügy megnevezése*, *Ügyszám*, *Ügyfél*, *Ügytípus*,
-  *Eljárási szakasz*, *Saját szerepkör*, *Dokumentumok* and *Utoljára módosítva*.
+- A searchable, paginated table with the columns *Ügy megnevezése*, *Ügyszám*, *Ügyfél*, *Ügytípus*, *Eljárási szakasz*,
+  *Dokumentumok* and *Utoljára módosítva* (and *Következő tárgyalás* in an India-profile firm). Under each title, badges
+  show the user's role in the case (*Tulajdonos*, *Szerkesztő*, *Megtekintő*; read out as *Saját szerepkör: Tulajdonos*)
+  and a closed or archived status. The role had a column of its own until 2026-11-17; under the title it lets an Indian
+  firm's list fit its card from a 1366 px wide window and a Hungarian one from 1280 px
+  ([OB-28](open-bugs.md#ob-28-at-1440-px-the-case-list-of-an-indian-firm-runs-past-its-card)); narrower windows scroll
+  the table sideways.
 - The column headers *Ügy megnevezése*, *Ügyszám*, *Ügyfél*, *Ügytípus*, *Eljárási szakasz*, *Utoljára módosítva*
   (and *Következő tárgyalás* in an India-profile firm) sort the list; a second click turns the order around, and
   the sorted header carries `aria-sort`. Next to the status filter, a case type and a procedural stage filter
@@ -386,7 +391,7 @@ The cases list is `CasesPage.tsx`, with `CasesTable.tsx` and `CreateCaseModal.ts
   number past the last page (an old link, or cases closed in the meantime) moves to the last page that
   exists.
 - Members see their own cases. Administrators see every case of the firm; where they are not a member,
-  the role column says *Nem tag*.
+  *Nem tag* stands under the title.
 
 **The create dialog** (*Új ügy létrehozása*) asks for:
 
