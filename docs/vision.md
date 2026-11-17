@@ -1230,7 +1230,7 @@ product owner on 2026-10-27, rests on generated proof pages).
 | Drafting | Firm templates (AI and fixed sections); section-by-section generation; review flags; manual versions with optimistic locking; AI revision; word diff; status workflow; DOCX export. | Firm letterhead DOCX styles; tables; clause library; collaborative comments and real-time co-editing; a "regenerate" action for failed drafts; PDF export. |
 | AI platform | A provider abstraction with three options: Anthropic API, AWS Bedrock (EU region `eu-central-1` by default; unit-tested, not yet run against AWS) and an offline demo. Effort settings, prompt caching, refusal fallback (Anthropic API only), cost tracking, monthly budget. | Live evaluation suite on representative Hungarian and Indian cases; price configuration without code; streaming answers to the screen (long outputs are streamed on the server since 2026-11-02); per-case budgets. |
 | Operations | Docker Compose stack (PostgreSQL 17, Caddy TLS, API, worker, migrations), backup script, CI with security scanners, Dependabot. A one-command demo seed (compose `seed` service, `make seed`) with fictional firms, users and the sample case. | Managed-cloud reference deployment; monitoring dashboards and alerting; configurable data retention; data-subject export tooling. |
-| Assurance | About 2,270 backend tests, about 900 frontend tests, PostgreSQL RLS and migration tests, sample-document tests, a Hindi and Marathi OCR self-test in the built image, 50 functional Playwright journeys in a browser (weekly in CI), with axe-core accessibility checks and phone widths. | The Playwright journeys on every change and in Safari, visual comparison of key screens; an independent penetration test; review of templates and prompts by a Hungarian lawyer and by an Indian advocate. |
+| Assurance | About 2,270 backend tests, about 900 frontend tests, PostgreSQL RLS and migration tests, sample-document tests, a Hindi and Marathi OCR self-test in the built image, 50 functional Playwright journeys in a browser (in CI on every code pull request and weekly), with axe-core accessibility checks and phone widths. | The Playwright journeys in Safari, visual comparison of key screens; an independent penetration test; review of templates and prompts by a Hungarian lawyer and by an Indian advocate. |
 
 Section 10 of [requirements-traceability.md](requirements-traceability.md) gives the full,
 itemised list of what is not yet implemented.
@@ -1318,16 +1318,18 @@ Verdictum deliberately does **not**:
   profile, two-step policy, AI model, budget, audit log, usage, job monitor, tenant isolation, categories), cases and
   case teams, documents, analysis steps 2 and 3, templates, draft review and revision, batch drafting, the Indian
   demo firm with Hindi and Marathi documents, the Hindi and Marathi interface, phone widths and accessibility with
-  axe-core. They run in CI weekly and by hand ([testing.md §6.1](testing.md#61-functional-browser-journeys-playwright)).
+  axe-core. They run in CI weekly and by hand, and since 2026-11-17 on every pull request that changes code
+  ([testing.md §6.1](testing.md#61-functional-browser-journeys-playwright)).
   The work on them fixed eight defects (OB-8 to OB-15) and added new recovery codes for users.
 
 **Not yet done**
 
 - AI behaviour was exercised only through the offline demo provider and fake SDK clients. **No live
   Claude API call was made during development.**
-- The functional Playwright journeys run in CI only weekly and by hand, in Chromium, not on every pull request;
-  Firefox and WebKit by hand only, Safari on macOS not at all; a few workflows have no journey yet, and only five
-  key screens are compared with screenshot baselines (by hand, and in the same weekly CI run since 2026-11-13)
+- The functional Playwright journeys run in CI in Chromium only (on every pull request that changes code since
+  2026-11-17, weekly and by hand; about 19 GitHub Actions minutes a run); Firefox and WebKit by hand only, Safari on
+  macOS not at all; a few workflows have no journey yet, and only five key screens are compared with screenshot
+  baselines (by hand, and in the same CI runs since 2026-11-13)
   ([testing.md §13](testing.md#13-gaps-and-next-steps), FU-28).
 - The AWS Bedrock path has not been run against AWS.
 - The automatic TLS certificate flow (ACME / Let's Encrypt) has not been run with a real public domain.

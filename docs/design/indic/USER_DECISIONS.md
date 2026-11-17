@@ -233,7 +233,8 @@ What that means (`.github/workflows/browser-journeys.yml`;
   seed: weekly on Monday at 03:17 UTC on `main`, and by hand (*Run workflow*, any branch). It does not run on other
   pushes or pull requests, so `ci.yml` and its minutes are unchanged.
 - It also runs on a pull request that changes the workflow file itself, so a change to it is tried before it is
-  merged (a few runs a year at most).
+  merged (a few runs a year at most). (Changed on 2026-11-17: the journeys run on every pull request that changes
+  code, see "Tests and a browser journey for every change" below.)
 - It completes [FU-24](../../follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci) (yes, to the owner's
   question).
 
@@ -631,3 +632,26 @@ What that means:
   an extension needs installs, upkeep and a store fee.
 - **No automatic bookmark:** browsers do not allow it; the dialog shows the one-time setup until the bookmark has
   delivered once in that browser, and the clipboard and the paste box always work without it.
+
+## Tests and a browser journey for every change (2026-11-17)
+
+The product owner, verbatim:
+
+> "make it a rule that every feature added should have a test included along with playwright. every code change should
+> trigger this test/playwright."
+
+Before it took effect, the agent reported the cost: a run of the workflow *Browser journeys* takes about 19 minutes,
+and at the month's pace (33 pull requests merged from 1 to 17 November) running it on every code pull request adds
+about 850 to 950 GitHub Actions minutes a month to the 2,000 free minutes of the private repository; when they run out,
+GitHub stops the workflows (without a payment method and a spending limit it charges nothing), and paid Linux minutes
+cost about ₹0.77 each.
+
+What that means:
+- **Every feature** ships with unit tests (pytest, Vitest) and a functional Playwright journey, or a step of an
+  existing one, that drives it in the browser; a feature without a screen of its own gets a journey step that checks
+  its visible effect (an e-mail in the mail catcher, a page, an audit entry). `CLAUDE.md` holds the rule.
+- **Every code change** runs the affected unit tests and the full functional journeys on a freshly seeded stack before
+  its push; the workflow *Browser journeys* runs on every pull request that changes code (anything outside `docs/` and
+  top-level `*.md` files), as well as weekly and by hand (pull request #79). This replaces the choice of 2026-11-05
+  ("Weekly and by hand please"). A docs-only pull request does not run it; a push to `main` does not either (the pull
+  request ran it on the same code).

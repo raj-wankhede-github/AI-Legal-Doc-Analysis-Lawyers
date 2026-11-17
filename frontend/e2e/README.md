@@ -27,10 +27,12 @@ nothing is mocked. `../playwright.config.ts` has five projects:
   e2e:visual:update` writes new baselines
   ([Screenshot baselines](#screenshot-baselines-visual)). It writes nothing into `docs/images/`.
 
-In CI the `functional` and `visual` projects run, in Chromium, weekly and by hand: the workflow *Browser
-journeys* (`.github/workflows/browser-journeys.yml`, [below](#in-ci-weekly-and-by-hand);
+In CI the `functional` and `visual` projects run, in Chromium, on every pull request that changes code (since
+2026-11-17, the owner's rule of 2026-11-17), weekly and by hand: the workflow *Browser journeys*
+(`.github/workflows/browser-journeys.yml`, [below](#in-ci);
 [FU-24](../../docs/follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci), and FU-33 for the `visual`
-project). The journeys of 11
+project). Every new feature ships with unit tests and a journey, or a step in one ([Writing a
+journey](#writing-a-journey)). The journeys of 11
 onwards came with
 [FU-23](../../docs/follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)
 and the product owner's answers of 2026-11-05
@@ -661,7 +663,7 @@ as Back and Forward do) after a first full page load, which keeps them fast on t
 
 `npm run e2e:browsers` runs the journeys in Chromium (`functional`), then in desktop Firefox
 (`functional-firefox`) and WebKit (`functional-webkit`, Safari's engine; on Windows and Linux it is not
-Safari). Both extra projects have `default: false`, so neither `npm run e2e` nor the weekly CI run
+Safari). Both extra projects have `default: false`, so neither `npm run e2e` nor a CI run
 starts them (the owner's answer "13a"); install their browsers once with `npx playwright install firefox
 webkit`. One project alone: `npx playwright test --project=functional-firefox`.
 
@@ -732,25 +734,35 @@ difference between the engines was found; Safari itself on macOS has not run the
 Docker stack (PostgreSQL 17, the worker with Tesseract, AI vision on, the profile `mail` with `E2E_MAIL_API`,
 `E2E_CLI`).
 
-### In CI (weekly and by hand)
+### In CI
 
 The workflow `.github/workflows/browser-journeys.yml` (*Browser journeys*, since 2026-11-05) runs the
 `functional` project, and since 2026-11-13 the `visual` project before it
 ([FU-33](../../docs/follow-ups.md#fu-33-linux-baselines-of-the-key-screens-and-a-ci-run)), in Chromium, against
-the Docker Compose stack with the demo seed and fresh random secrets: weekly on Monday at 03:17 UTC on `main`, by
-hand, and on a pull request that changes the workflow file (the product owner's choice of 2026-11-05). The five key
-screens are compared with their Linux baselines first, on the freshly seeded stack, and the journeys then run also
-when a screen differs; either failing fails the run. A run by hand chooses what it runs with the input `run`:
-`journeys-and-screenshots` (the default, as the weekly run), `screenshots-only` (a few minutes, e.g. a layout
-change on a branch), or `update-linux-baselines` ([Screenshot baselines](#screenshot-baselines-visual)). Since pull
-request #62 its stack runs with
+the Docker Compose stack with the demo seed and fresh random secrets:
+
+- on every pull request that changes code, that is a change outside `docs/` and top-level `*.md` files, the same
+  rule as the `Changes` job of `ci.yml` (since 2026-11-17, the owner's rule of 2026-11-17: "every code change should
+  trigger this test/playwright",
+  [USER_DECISIONS.md](../../docs/design/indic/USER_DECISIONS.md)); a docs-only pull request does not run it;
+- weekly on Monday at 03:17 UTC on `main`;
+- by hand (*Run workflow* on any branch, or `gh workflow run browser-journeys.yml`).
+
+It does not run on pushes to `main`: the pull request ran it on the same code. From 2026-11-05 to 2026-11-17 it ran
+only weekly, by hand and on a pull request that changed the workflow file (the product owner's choice of
+2026-11-05). A run takes about 19 minutes (2026-11-13), so each code pull request costs about 19 GitHub Actions
+minutes more. The five key screens are compared with their Linux baselines first, on the freshly seeded stack, and
+the journeys then run also when a screen differs; either failing fails the run. A run by hand chooses what it runs
+with the input `run`: `journeys-and-screenshots` (the default, as the weekly run and pull requests),
+`screenshots-only` (a few minutes, e.g. a layout change on a branch), or `update-linux-baselines` ([Screenshot
+baselines](#screenshot-baselines-visual)). Since pull request #62 its stack runs with
 `VERDICTUM_RATE_LIMIT_ENABLED=false` and sets `E2E_CLI` to the stack's `docker compose … exec -T api
 python -m verdictum.cli`, so the CLI steps of journeys 11 and 15 run too (journey 15's since 2026-11-12). It has
 no mail catcher, so journey 38's e-mail step is skipped there with its annotation, and it has AI vision off
 (`VERDICTUM_OCR_VISION_FALLBACK=false` of `.env.example`), so journey 50 checks only the read-only switch there.
-Firefox and WebKit do not run there. It
-does not run on other pull requests, so run the journeys before merging a change to a screen they cover:
-locally, or in CI on the branch:
+Firefox and WebKit do not run there. The pull request's run does not replace the local one: every code change
+runs the full journeys on a freshly seeded stack of its own before its push ([Writing a
+journey](#writing-a-journey)). A branch without a pull request, or a second look at one, runs them in CI by hand:
 
 ```bash
 gh workflow run browser-journeys.yml --ref <branch>   # or Actions > Browser journeys > Run workflow
@@ -767,6 +779,14 @@ demo accounts' public password and the throwaway stack's session cookies, and ne
 four files that keep none (above).
 
 ### Writing a journey
+
+Every new feature ships with unit tests (pytest for the backend, Vitest for the frontend) and a journey, or a step
+in an existing one, that drives it in the browser. A feature without a screen of its own (a worker job, an e-mail,
+a CLI testing aid) gets a journey step that checks its visible effect: an e-mail in the mail catcher
+(`E2E_MAIL_API`), a page that shows the result, an audit entry. Every code change runs the affected unit tests and
+the full journeys (`npm run e2e`) on a freshly seeded stack of its own before its push; CI then runs the journeys
+on its pull request ([In CI](#in-ci)). This is the owner's rule of 2026-11-17
+([USER_DECISIONS.md](../../docs/design/indic/USER_DECISIONS.md)).
 
 - Import `test` and `expect` from `./support` (it refuses a run in another language or firm), sign in
   with `signInAs()` (with `totpSecret` for a user with two-step verification), and open further browsers
@@ -808,7 +828,7 @@ and every default the journeys took is one place to change, except where a row s
 | Every journey makes its own fresh user | `export const SHARE_ACCOUNT_USER = false;` in `functional/support-g1.ts` | `true`: journeys 12 to 17 and 19 share one fresh firm B lawyer per worker process (a run then fits a stack with the rate limits on, one Chromium run per 15 minutes) | 6b |
 | Journey 21 holds a fresh administrator, not firm B's own | journey 21 in `functional/admin-mfa.spec.ts`; **not a one-line change** and not covered by `SHARE_ACCOUNT_USER`: holding firm B's own admin would rewrite the journey (that admin enrols, the restore signs in with the demo password and a TOTP key, nobody is deactivated) | none needed to undo 6b: the fresh admin costs one invitation acceptance per run, which a stack with the rate limits on allows ([Limits](#limits-when-the-rate-limits-are-on)) | 6b |
 | The lockout journey 15 runs in Chromium only | `test.skip(test.info().project.name !== 'functional', …)` at the top of journey 15 in `functional/accounts.spec.ts` | delete the line to run it in Firefox and WebKit too (6 more failed sign-ins per IP and browser, 13 with `E2E_CLI`) | 5a |
-| Journey 38 (batch drafting switched on for firm A for a few minutes) is in the default run and the weekly CI run | `test('38 batch drafting…` in `functional/drafting.spec.ts` | `test.skip(` leaves it out | 7a |
+| Journey 38 (batch drafting switched on for firm A for a few minutes) is in the default run and the CI runs | `test('38 batch drafting…` in `functional/drafting.spec.ts` | `test.skip(` leaves it out | 7a |
 | Journey 20 switches firm B to India and back on every run | journey 20 in `functional/admin.spec.ts` | `test.skip` leaves it out (firm B then never gets the India categories and templates) | 8a |
 | One Hungarian default template is renamed and deactivated per run, so that *Install missing defaults* has something to reinstall | `const RENAMED_TEMPLATE = 'Munkajogi jogi vélemény';` in `functional/admin.spec.ts` | `null` leaves that step out (no more inactive renamed copies) | 8a |
 | Journeys 28, 36 and 38 delete their test templates permanently at the end (since 2026-11-12, [FU-25](../../docs/follow-ups.md#fu-25-delete-a-template-that-no-draft-uses); before, each left one inactive template, as 3a and 22a accepted) | `deferTemplateDeletion()` in `functional/support-g3.ts`, called by journey 28 (`functional/isolation.spec.ts`) and journeys 36 and 38 (`functional/drafting.spec.ts`), in 28 and 38 registered after the case that holds the template's draft; journey 36 deletes its template in the editor in its last step | leaving out a journey's `deferTemplateDeletion(…)` call (and journey 36's last step) keeps that template, deactivated in 36 and active in 28 and 38 | 3a, 22a |
@@ -833,6 +853,7 @@ and every default the journeys took is one place to change, except where a row s
 | Journey 50 (since 2026-11-12, [FU-30](../../docs/follow-ups.md#fu-30-the-firms-ai-vision-switch-on-a-test-stack)) runs in firm C (the AI vision hints show only for Hindi and Marathi uploads), with the proof scans `hi_clean.pdf` and `mr_degraded.pdf` while the switch is on and `mr_clean.pdf` after it is off, and puts firm C's switch back to the seed's value | `FIRM_C_SEED_VISION`, `VISION_ON_SCANS` and `VISION_OFF_SCAN` in `functional/india.spec.ts` (files under `samples/ocr-smoke/`) | other scans of `samples/` with no text layer (a Hungarian one needs a Hungarian firm, and the hints are not shown there); a seed with firm C's switch on needs `FIRM_C_SEED_VISION = true` | default |
 | The demo provider's simulated AI vision text per language (since 2026-11-12, FU-30) | `texts` of `backend/verdictum/ai/demo/vision_texts.json`, read by the backend and by `demoVisionText()` in `functional/support.ts` | another text: the journeys follow it (the backend tests check its form, its marker and its detected language) | default |
 | The weekly CI run of all the journeys (49 on 2026-11-13, 50 since 2026-11-16) and the five key screens (19 minutes on 2026-11-13: the screens 21 seconds, the journeys' 51 tests 14.3 minutes; the 47 journeys of 2026-11-06 took 16 minutes) | `cron: "17 3 * * 1"` (Monday) and `timeout-minutes` (60 since pull request #62) in `.github/workflows/browser-journeys.yml` | another schedule, e.g. monthly `"17 3 1 * *"` (about 76 to 95 of the 2,000 free minutes a month when weekly) | 23a |
+| The CI run on every pull request that changes code, not on a docs-only one (since 2026-11-17; about 19 Actions minutes a run) | the `pull_request` trigger of `.github/workflows/browser-journeys.yml` with `paths-ignore` (`docs/**`, `*.md`) | `paths: [.github/workflows/browser-journeys.yml]` instead: only on a pull request that changes the workflow file, as from 2026-11-05 to 2026-11-17 (the journeys then run weekly and by hand) | the owner's rule of 2026-11-17 |
 | The screenshot baselines run by hand (since 2026-11-12, [FU-26](../../docs/follow-ups.md#fu-26-compare-a-few-key-screens-with-screenshot-baselines)) and in CI with the journeys, before them (since 2026-11-13, [FU-33](../../docs/follow-ups.md#fu-33-linux-baselines-of-the-key-screens-and-a-ci-run)) | `default: false` of the `visual` project in `playwright.config.ts`; the npm scripts `e2e:visual` and `e2e:visual:update` in `package.json`; the step "Compare the five key screens with their Linux baselines" and the input `run` in `.github/workflows/browser-journeys.yml` | `default: true` runs them with every plain `playwright test`, which then needs baselines of that platform; without the CI step they run by hand only again; after the journeys instead of before, a budget or setting a journey left changed would show on the screens | default |
 | The CI runner image of *Browser journeys*, which the Linux baselines belong to | `runs-on: ubuntu-26.04` in `.github/workflows/browser-journeys.yml` (pinned, not `ubuntu-latest`, since 2026-11-13) | another image: write the Linux baselines anew on it (`update-linux-baselines`) in the same change | default |
 | Their tolerance | `VISUAL_MAX_DIFF_PIXEL_RATIO = 0.00002` (about 26 pixels of a shot) and `VISUAL_THRESHOLD = 0.1` in `playwright.config.ts` | higher: small changes pass unnoticed (at 0.001 one more word in a title, 419 pixels, passed, and a missing 18 px icon, 74 pixels, would; at Playwright's default threshold of 0.2 the brand navy's buttons one shade lighter passed); lower: closer to the noise (no pixel at a threshold of 0.1, 4 at 0) | default |
@@ -884,7 +905,7 @@ nothing.
   with `--reporter=line,html` the HTML report (`frontend/playwright-report/`, git-ignored; `PLAYWRIGHT_HTML_OPEN=never`
   keeps it from starting a server after a failure) shows them side by side and as a slider (`npx playwright
   show-report`). In CI the same images and report are in the artifact `browser-journeys-report`
-  (`test-results-visual/`, `playwright-report-visual/`; [In CI](#in-ci-weekly-and-by-hand)).
+  (`test-results-visual/`, `playwright-report-visual/`; [In CI](#in-ci)).
 - **When to update the baselines:** after an intended change of a covered screen (the theme, the layout, a text, an
   icon, the version in the navigation, the seed's or the demo provider's content shown there) and after a new
   Playwright version (a new Chromium build). Look at the diff images first, then write new ones with `npm run
