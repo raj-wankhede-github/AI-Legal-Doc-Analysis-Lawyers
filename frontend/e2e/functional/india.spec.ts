@@ -1548,6 +1548,49 @@ const NEXT_TIME = '09:05';
 /** The firm's slug (`FIRM_C.slug`), for the CLI testing aid `queue-hearing-reminders`. */
 const FIRM_C_SLUG = 'deshpande-advocates';
 
+/** The eCourts case status sites; journey 51 serves a fake page at their address, so nothing reaches eCourts. */
+const ECOURTS_SITES = /^https:\/\/(services|hcservices)\.ecourts\.gov\.in\//;
+
+/**
+ * A fictional eCourts case status page (FU-47) in the published layout of the district court pages: the court,
+ * *Case Details* and *Case Status* as tables of label, colon and value.
+ */
+function fakeEcourtsPage(cnr: string, nextDay: string): string {
+  const date = new Date(`${nextDay}T00:00:00Z`);
+  const month = date.toLocaleString('en-GB', { month: 'long', timeZone: 'UTC' });
+  const nextText = `${date.getUTCDate()} ${month} ${date.getUTCFullYear()}`;
+  const table = (rows: readonly (readonly [string, string])[]): string =>
+    `<table>${rows.map(([label, value]) => `<tr><td>${label}</td><td>:</td><td>${value}</td></tr>`).join('')}</table>`;
+  return (
+    '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>eCourts (a fake page of a test)</title></head>' +
+    '<body><h2>District and Sessions Court, Pune</h2><h3>Case Details</h3>' +
+    table([
+      ['Case Type', 'SCC - Summary Civil Suit'],
+      ['Filing Number', '1234/2026'],
+      ['Filing Date', '02-03-2026'],
+      ['Registration Number', '567/2026'],
+      ['CNR Number', `${cnr} (Note the CNR number for future reference)`],
+    ]) +
+    '<h3>Case Status</h3>' +
+    table([
+      ['First Hearing Date', '20th March 2026'],
+      ['Next Hearing Date', nextText],
+      ['Case Stage', 'Evidence'],
+      ['Court Number and Judge', '12-Civil Judge Senior Division'],
+    ]) +
+    '</body></html>'
+  );
+}
+
+/** The court details of `GET /api/cases/{id}` that FU-47's step checks. */
+interface CourtDetails {
+  court_name: string | null;
+  court_case_number: string | null;
+  judge_name: string | null;
+  court_hall: string | null;
+  filing_date: string | null;
+}
+
 /** A hearing of `GET /api/cases/{id}/hearings` (the fields the journey reads). */
 interface HearingRow {
   id: string;
@@ -1672,7 +1715,7 @@ test('51 hearing diary: court details, a hearing and its outcome, the calendar a
       await expect(card).toContainText(DIARY_CASE.court);
       const cnr = card.getByTestId('court-cnr_number');
       await expect(cnr).toContainText(DIARY_CASE.cnr);
-      // A manual aid: the links open the official pages in a new tab; nothing is fetched (not clicked here).
+      // The links open the official pages (in a small window on a click: FU-47's step below); nothing is fetched.
       await cnr.getByRole('button', { name: tr('cases:court.ecourts_check'), exact: true }).click();
       const menu = page.getByRole('menu');
       await expect(menu).toContainText(tr('cases:court.ecourts_hint'));
@@ -1989,6 +2032,73 @@ test('51 hearing diary: court details, a hearing and its outcome, the calendar a
         expect(message.subject).not.toContain(secret);
       }
       await deleteMessages(messages.map((entry) => entry.id));
+    });
+
+    await test.step('details from eCourts: the small window, the Send to Verdictum bookmark and the review (FU-47)', async () => {
+      // A case of the run that the admin owns, with a CNR number; the eCourts page is a fake the test serves at the
+      // eCourts address (nothing reaches eCourts), and its CAPTCHA step is left out.
+      const ecourtsCnr = `MHPU51${String(Date.now()).slice(-10)}`;
+      const created = await createCaseViaApi(page, {
+        title: uniqueName('E2E 51 eCourts'),
+        content_language: 'en',
+        cnr_number: ecourtsCnr,
+        court_name: 'District and Sessions Court, Pune',
+        judge_name: 'Civil Judge Junior Division',
+      });
+      // A key of its own: a clean-up registered under the journey's key would replace that one (deferCleanup).
+      const ECOURTS_CLEANUP = '51 the eCourts case';
+      deferCaseDeletion(ECOURTS_CLEANUP, IN_ADMIN, created.id, `the case "${created.title}"`);
+      const nextDay = shiftDay(today, 8);
+      const served: string[] = [];
+      await page.context().route(ECOURTS_SITES, async (route) => {
+        served.push(route.request().url());
+        await route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: fakeEcourtsPage(ecourtsCnr, nextDay) });
+      });
+      try {
+        await page.goto(`/cases/${created.id}`);
+        const cnrRow = page.getByTestId('court-cnr_number');
+        await expect(cnrRow).toContainText(ecourtsCnr, { timeout: CONTENT_TIMEOUT });
+        await cnrRow.getByRole('button', { name: tr('cases:court.ecourts_check'), exact: true }).click();
+        const opened = page.context().waitForEvent('page');
+        await page.getByRole('menuitem', { name: tr('cases:court.ecourts_district'), exact: true }).click();
+        const ecourts = await opened;
+        await expect(ecourts.locator('body')).toContainText('Case Details', { timeout: CONTENT_TIMEOUT });
+        const dialog = dialogNamed(page, tr('cases:ecourts_import.title'));
+        await expect(dialog).toContainText(tr('cases:ecourts_import.waiting'));
+
+        // The lawyer clicks the bookmark on the eCourts page: its script runs there, as a browser runs a bookmarklet,
+        // and moves that window to Verdictum's receiving page, which hands the text to the dialog.
+        const scheme = `${'javascript'}:`;
+        const href = (await dialog.getByTestId('ecourts-bookmark').getAttribute('href')) ?? '';
+        expect(href.startsWith(scheme), 'the bookmark is a javascript: address').toBe(true);
+        await ecourts.evaluate(decodeURIComponent(href.slice(scheme.length))).catch(() => undefined);
+
+        await expect(dialog.getByTestId('ecourts-review')).toBeVisible({ timeout: CONTENT_TIMEOUT });
+        await expect(dialog.getByRole('checkbox', { name: tr('cases:fields.judge_name'), exact: true })).toBeChecked();
+        const nextDayText = await hearingDayText(page, nextDay);
+        await expect(
+          dialog.getByRole('checkbox', { name: tr('cases:ecourts_import.next_hearing_add', { day: nextDayText }), exact: true }),
+        ).toBeChecked();
+        await dialog.getByRole('button', { name: tr('cases:ecourts_import.apply'), exact: true }).click();
+        await expect(dialog).toBeHidden();
+
+        const detail = await apiJson<CourtDetails>(page, `/api/cases/${created.id}`);
+        expect(detail).toMatchObject({
+          court_name: 'District and Sessions Court, Pune',
+          court_case_number: 'SCC/567/2026',
+          judge_name: 'Civil Judge Senior Division',
+          court_hall: '12',
+          filing_date: '2026-03-02',
+        });
+        const hearings = await apiJson<HearingListBody>(page, `/api/cases/${created.id}/hearings`);
+        expect(hearings.items.map((item) => [item.hearing_date, item.purpose])).toEqual([[nextDay, 'Evidence']]);
+        expect(served.length, 'the fake eCourts page was served').toBeGreaterThan(0);
+        expect(served.every((url) => url.startsWith('https://services.ecourts.gov.in/'))).toBe(true);
+        if (!ecourts.isClosed()) await ecourts.close();
+      } finally {
+        await page.context().unroute(ECOURTS_SITES);
+      }
+      await runCleanup(page, ECOURTS_CLEANUP);
     });
 
     await test.step('clean-up: the journey hearings deleted, the clerk no member again', async () => {

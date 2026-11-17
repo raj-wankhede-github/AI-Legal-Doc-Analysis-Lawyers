@@ -742,7 +742,8 @@ a member who has not added it sees *Add to my calendar*
 among them *Order on the bail application* without a time, and the past one, *Say of the prosecution* at 14:30, with its
 outcome (*Adjourned: the prosecution sought time to file its say on the bail application.*). Editors and owners see *Add
 hearing* and, per hearing, edit and delete (*Record outcome* on a past hearing without an outcome); a viewer sees the
-same diary without them. The court details, with the CNR number and *Check on eCourts*, are on the case's overview.
+same diary without them. The court details, with the CNR number and *Check on eCourts* (and, since 2026-11-17, the
+dialog *Details from eCourts*, not in a screenshot), are on the case's overview.
 
 ![The hearing diary of the bail application: the next hearing with its calendar download, the upcoming hearings and a past hearing with its outcome](images/screenshots-in/en/14-hearings.png)
 

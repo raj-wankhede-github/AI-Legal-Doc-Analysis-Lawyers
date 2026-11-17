@@ -535,7 +535,9 @@ And, in the same message:
 
 What that means:
 - **FU-47:** the manual *Check on eCourts* aid stays the only eCourts feature for now; FU-47 stays open for an
-  automatic lookup, which needs the owner's go-ahead (a provider, its cost, case numbers sent to it).
+  automatic lookup, which needs the owner's go-ahead (a provider, its cost, case numbers sent to it). (Changed on
+  2026-11-17: FU-47 was built without an automatic lookup and at no cost, see "FU-47: details from eCourts at no
+  cost" below; the paid lookup is FU-52.)
 - **Personal calendars (FU-50):** each user's calendar holds the cases that user added, not every case they are a member
   of: the *Calendar* page, *Add upcoming hearings to my calendar* (`.ics`) and the subscription link of FU-48. Adding a
   hearing puts its case into the calendar of the user who added it; another lawyer of the same case adds the case on its
@@ -587,3 +589,45 @@ What that means:
 - **OB-28:** fixed at once (pull request #76): the user's role moved under each case's title in the case list.
 - **Hindi and Marathi screenshots:** the images of 2026-10-28 stay as they are, with the initials in the user menu's
   avatar, the lighter colours and the case list's role column; only the English sets are captured anew.
+
+## FU-47: details from eCourts at no cost (2026-11-17)
+
+The product owner's messages of 2026-11-17 on FU-47, verbatim, each after the agent's report before it:
+
+> "please add FU-47 from follow up as well. See if its doable without adding extra cost for me as i am already paying
+> heavily for LLM API calls to Anthropic."
+
+The agent reported that a fully automatic lookup is not possible for free (no free official eCourts interface; a CAPTCHA
+on every lookup, which Verdictum must not get around; the paid providers charge per lookup, e.g. ₹1.50 per CNR lookup
+plus GST at eCourtsIndia) and proposed a free version: the lawyer copies the eCourts page and Verdictum reads it in the
+browser and proposes the details.
+
+> "yes go ahead with the free paste version but check if below is possible and come back to me with answer instead of
+> starting implementation.
+> apart from copying the CNR number, instead of opening the ecourts website in new tab, open within verdictum page so
+> that as soon as captcha is entered by user, the details are copied automatically and user dont have to manage
+> multiple browser tabs."
+
+The agent answered that eCourts forbids being shown inside another site (`X-Frame-Options: SAMEORIGIN` on both case
+status sites) and that browsers never let one site read another's page, and offered option A (the paste version with a
+clipboard button) or option B (A plus a small eCourts window and a *Send to Verdictum* bookmark that sends the page's
+text back after the CAPTCHA).
+
+> "go with option B.
+> Also tell me if automatic Bookmark is possible if the user forgets to bookmark verdictum?"
+
+> "can you explain why bookmark is required."
+
+The agent answered that browsers do not let a website add a bookmark (only an extension may), that the bookmark is
+the only way short of an extension to run a few lines on the eCourts page, and that without it the lawyer copies the
+page (Ctrl+A, Ctrl+C) and clicks *Read copied text*.
+
+What that means:
+- **FU-47 (done, pull request #78):** *Check on eCourts* opens the official page in a small window; the *Send to
+  Verdictum* bookmark, the clipboard or a paste brings the page's text back; Verdictum reads it in the browser and
+  proposes the court details and the next date for the lawyer to tick and apply. No cost: no API, no AI call, no
+  provider.
+- **No automatic lookup and no extension:** an automatic lookup would need a paid provider (FU-52, open and deferred);
+  an extension needs installs, upkeep and a store fee.
+- **No automatic bookmark:** browsers do not allow it; the dialog shows the one-time setup until the bookmark has
+  delivered once in that browser, and the clipboard and the paste box always work without it.

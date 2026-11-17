@@ -54,15 +54,16 @@ the product owner's answer "3a", the others the gaps the new journeys left), FU-
 FU-34 to FU-44 on 2026-11-16 in a scan of the interface by hand (the Docker stack of `main` with the demo provider and
 the demo seed, in Chrome on Windows; the defects of that scan are OB-22 to OB-26 in [open-bugs.md](open-bugs.md#open)),
 and FU-45 to FU-48 the same day in the work on the hearing diary and calendar of the India profile (the owner's decision
-of 2026-11-16 in [USER_DECISIONS.md](design/indic/USER_DECISIONS.md)), and FU-49 the same day in the work on FU-45,
-and FU-50 and FU-51 the same day at the owner's answers on the calendar subscription link and on the reminders. FU-4
-to FU-7 and FU-10 were done on 2026-11-02 (pull request #43), FU-11 to FU-16 the same day (pull request #44), FU-17 to
-FU-19 too (pull request #46), FU-8 on 2026-11-03 for drafting only and FU-20 the same day (pull request #53), FU-21 and
-FU-22 on 2026-11-04 (pull request #57), FU-24 on 2026-11-05 (pull request #60), FU-23 the same day (pull request #61)
-and FU-25 to FU-27 and FU-29 to FU-32 on 2026-11-12 (pull request #65), FU-33 on 2026-11-13 (pull request #66) and FU-34
-to FU-46 and FU-48 on 2026-11-16 (pull request #71), FU-49 the same day (pull request #72) and FU-50 and FU-51 the next
-day (pull request #75); they are under "Done". The part of FU-28 that needs no Mac was done on 2026-11-13 (pull
-request #65); FU-28 stays open for Safari on macOS, and FU-47 for the automatic eCourts lookup (a manual aid was added).
+of 2026-11-16 in [USER_DECISIONS.md](design/indic/USER_DECISIONS.md)), and FU-49 the same day in the work on FU-45, and
+FU-50 and FU-51 the same day at the owner's answers on the calendar subscription link and on the reminders, and FU-52 on
+2026-11-17 in the work on FU-47. FU-4 to FU-7 and FU-10 were done on 2026-11-02 (pull request #43), FU-11 to FU-16 the
+same day (pull request #44), FU-17 to FU-19 too (pull request #46), FU-8 on 2026-11-03 for drafting only and FU-20 the
+same day (pull request #53), FU-21 and FU-22 on 2026-11-04 (pull request #57), FU-24 on 2026-11-05 (pull request #60),
+FU-23 the same day (pull request #61) and FU-25 to FU-27 and FU-29 to FU-32 on 2026-11-12 (pull request #65), FU-33 on
+2026-11-13 (pull request #66) and FU-34 to FU-46 and FU-48 on 2026-11-16 (pull request #71), FU-49 the same day (pull
+request #72) and FU-50 and FU-51 the next day (pull request #75), FU-47 the same day (pull request #78); they are under
+"Done". The part of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stays open for Safari on
+macOS.
 
 ### FU-3: Check Sonnet 5.5 and Haiku 5.5 per feature before a firm moves off Opus 5.5
 
@@ -138,32 +139,70 @@ request #65); FU-28 stays open for Safari on macOS, and FU-47 for the automatic 
   (the results), README.md, ADR 0018, architecture.md §12, development.md §16, requirements-traceability.md §10,
   vision.md and workflows.md.
 
-### FU-47: Fill in the court details and the next date from eCourts by CNR number
+### FU-52: An automatic eCourts lookup through a paid provider
 
-- **Status:** Open; a manual lookup aid was added on 2026-11-16 (pull request #71), at the product owner's
-  request "also do the follow-ups FU-45 to FU-48". *Check on eCourts* next to a case's CNR number (court details, India
-  profile; `features/hearings/EcourtsLookup.tsx`) copies the CNR and opens the official case-status page in a new tab,
-  for district and taluka courts (`services.ecourts.gov.in`) or High Courts (`hcservices.ecourts.gov.in`); Verdictum
-  sends nothing to eCourts and reads nothing back. The automatic fetch stays open: on 2026-11-16 no official public
-  eCourts interface for third parties was found, the case-status pages put a CAPTCHA on every lookup (which Verdictum
-  must not get around), and the paid third-party CNR services would need the owner's decision on the provider, the
-  cost and sending case numbers to them.
-- **Raised:** 2026-11-16, in the work on the hearing diary (see "Open").
+- **Status:** Open, deferred: the product owner wants no extra cost (2026-11-17: "See if its doable without adding extra
+  cost for me as i am already paying heavily for LLM API calls to Anthropic."). FU-47 was built without it.
+- **Raised:** 2026-11-17, in the work on FU-47.
 - **Area:** court details and the hearing diary (India profile).
 - **Priority:** Low.
-- **Today:** the lawyer types the court details and every hearing date by hand (the owner chose manual entry). The
-  CNR number is stored and checked for its form only.
-- **Why it matters:** eCourts publishes the case status and the next date for a CNR number; reading it would save
-  typing and catch a date the lawyer missed.
-- **Proposal:** first check whether a permitted, stable interface exists (the eCourts services have no public API
-  for third parties; scraping their pages is fragile and may breach their terms) and ask the product owner. If one
-  exists: a *Fetch from eCourts* button that proposes the details and the next date for the lawyer to confirm,
-  never an automatic overwrite.
-- **Size:** Medium to Large, depending on the interface.
-- **How to check it once done:** a recorded fake of the interface in the tests; nothing reaches eCourts from CI.
-- **Where it is referenced:** this file only.
+- **Today:** the lawyer opens the official eCourts page from *Check on eCourts*, answers its CAPTCHA and brings the
+  page's text back to Verdictum with the *Send to Verdictum* bookmark, the clipboard or a paste
+  ([FU-47](#fu-47-fill-in-the-court-details-and-the-next-date-from-ecourts-by-cnr-number)); Verdictum proposes the
+  details and the next date, and the lawyer confirms them.
+- **Why it matters:** an automatic lookup could refresh the next dates of all of a firm's cases without a lawyer opening
+  each page, and warn of a date change.
+- **Proposal:** eCourts has no free official interface for third parties, and its pages ask for a CAPTCHA on every
+  lookup, which Verdictum must not get around. Paid providers sell CNR lookups; checked on 2026-11-17, eCourtsIndia
+  charges ₹1.50 per CNR lookup and ₹0.15 per refresh plus 18% GST on pay as you go (smallest deposit ₹1,000; ₹200 of
+  credit once at sign-up), Surepass and Vakeel360 sell similar services. Each sends the firm's CNR numbers to the
+  provider. Needs the owner's decision on the provider, its cost and sending the numbers; then a server-side client with
+  a recorded fake in the tests, proposing changes as the FU-47 dialog does, never overwriting. A browser extension that
+  reads the eCourts page as soon as it shows (without the bookmark's click) is another option: an install per browser,
+  upkeep with the browsers, and a store fee (Chrome Web Store, US$5 once).
+- **Size:** Medium, plus the provider's contract.
+- **How to check it once done:** the recorded fake in the tests; nothing reaches the provider from CI.
+- **Where it is referenced:** [FU-47](#fu-47-fill-in-the-court-details-and-the-next-date-from-ecourts-by-cnr-number).
 
 ## Done
+
+### FU-47: Fill in the court details and the next date from eCourts by CNR number
+
+- **Status:** Done (2026-11-17, pull request #78), without an automatic lookup and at no cost, at the product owner's
+  requests of the same day ("please add FU-47 from follow up as well. See if its doable without adding extra cost for me
+  …" and "go with option B.", `docs/design/indic/USER_DECISIONS.md`). *Check on eCourts* still copies the CNR number,
+  and now opens the official case status page in a small window over Verdictum (`noopener`). Once eCourts shows the
+  case, the lawyer brings the page's text back in one of three ways: the *Send to Verdictum* bookmark (a bookmarklet,
+  set up once per browser by dragging it from the dialog to the bookmarks bar; browsers do not let a website add a
+  bookmark itself), *Read copied text* (the clipboard, after Ctrl+A and Ctrl+C) or a paste box. The bookmark moves the
+  eCourts window to Verdictum's public page `/ecourts-receive` with the text in the address's fragment (never sent to a
+  server), which hands it to the waiting case page over a `BroadcastChannel` and closes the window
+  (`features/hearings/ecourtsBridge.ts`, `pages/EcourtsReceivePage.tsx`); Verdictum's `Cross-Origin-Opener-Policy` stays
+  `same-origin`. The dialog *Details from eCourts* reads the text in the browser (`ecourtsParse.ts`: the court, the case
+  number and year with the case type's code, the judge and court hall from *Court Number and Judge* or the coram, the
+  filing date, the next hearing date with the case stage as its purpose, a disposal) and proposes what differs
+  (`ecourtsImport.ts`): the court details for the case owner, the next date as a new hearing for editors and owners,
+  unless the diary has a hearing that day. Nothing changes until the lawyer ticks and applies (`PATCH /api/cases/{id}`
+  and `POST /api/cases/{id}/hearings`, audited as before); a page of another CNR number applies nothing; viewers get the
+  eCourts window only. Verdictum sends nothing to eCourts, makes no AI call and leaves the CAPTCHA to the lawyer. Not
+  built: an automatic lookup ([FU-52](#fu-52-an-automatic-ecourts-lookup-through-a-paid-provider): no free official
+  interface, the paid providers cost money) and a browser extension. Checked by Vitest (`ecourtsParse.test.ts` with
+  fictional district, High Court, disposed and line-by-line pages, `ecourtsImport.test.ts`, `ecourtsBridge.test.ts` with
+  the bookmarklet run on a fake page, `EcourtsImportModal.test.tsx`, `EcourtsReceivePage.test.tsx`,
+  `CaseDetailPage.test.tsx`) and by a step of journey 51 that serves a fictional eCourts page at the eCourts address
+  (nothing reaches eCourts), runs the bookmark's script on it and applies the details. The reader was written from the
+  published layout of the eCourts pages, not from a recorded page; a real page is still to be tried ([testing.md
+  §13](testing.md#13-gaps-and-next-steps)).
+- **Raised:** 2026-11-16, in the work on the hearing diary.
+- **Area:** court details and the hearing diary (India profile): `frontend/src/features/hearings/EcourtsLookup.tsx`,
+  `EcourtsImportModal.tsx`, `ecourtsParse.ts`, `ecourtsImport.ts` and `ecourtsBridge.ts`,
+  `frontend/src/pages/EcourtsReceivePage.tsx` (the route `/ecourts-receive`).
+- **Priority:** Low.
+- **Before:** the lawyer typed the court details and every hearing date by hand; *Check on eCourts* (pull request #71)
+  copied the CNR number and opened the official page in a new tab, and Verdictum read nothing back.
+- **Where it is referenced:** [workflows.md](workflows.md) (eCourts), [security.md](security.md) (the eCourts row),
+  [testing.md](testing.md) (journey 51 and §13), [translations.md](translations.md), [vision.md](vision.md),
+  [building-blocks.md](building-blocks.md) (the routes), the README (the case diary).
 
 ### FU-51: A reminder on the morning of a hearing, and reminder times per firm
 

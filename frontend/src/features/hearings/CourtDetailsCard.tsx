@@ -1,9 +1,13 @@
 import { Anchor, Card, DataList, Group, Stack, Text, Title, useMantineTheme } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import type { CaseDetail } from '../../api/cases';
+import { caseRoleAtLeast } from '../../auth/context';
 import { casePath } from '../cases/caseUtils';
+import { ECOURTS_DISTRICT_URL, openEcourtsWindow } from './ecourtsBridge';
+import { EcourtsImportModal } from './EcourtsImportModal';
 import { EcourtsLookup } from './EcourtsLookup';
 import { formatHearingDay, formatHearingTime } from './hearingUtils';
 
@@ -13,7 +17,8 @@ const TEXT_FIELDS = ['court_name', 'court_case_number', 'cnr_number', 'judge_nam
  * The court details and the next hearing of a case on its overview (India profile). The next
  * hearing (day and time) is case metadata, so a firm administrator who is no member sees it too;
  * the diary itself is on the *Hearings* tab. Next to a CNR number, *Check on eCourts* copies it and
- * opens the official case status page ({@link EcourtsLookup}, a manual lookup aid).
+ * opens the official case status page in a small window ({@link EcourtsLookup}); case editors and owners
+ * then bring the page's text back to fill in the details ({@link EcourtsImportModal}, FU-47).
  */
 export function CourtDetailsCard({ caseData }: { caseData: CaseDetail }) {
   const { t, i18n } = useTranslation('cases');
@@ -26,6 +31,10 @@ export function CourtDetailsCard({ caseData }: { caseData: CaseDetail }) {
     </Text>
   );
   const next = caseData.next_hearing;
+  // Editors may add the next date from eCourts, owners also the court details (the dialog decides).
+  const canImport = caseRoleAtLeast(caseData.my_role, 'editor');
+  const [importing, setImporting] = useState(false);
+  const [portal, setPortal] = useState<string>(ECOURTS_DISTRICT_URL);
   return (
     <Card data-testid="court-details-card">
       <Stack gap="md">
@@ -62,7 +71,17 @@ export function CourtDetailsCard({ caseData }: { caseData: CaseDetail }) {
                 {field === 'cnr_number' && caseData.cnr_number ? (
                   <Group gap="xs" wrap="wrap" align="center">
                     <Text span>{caseData.cnr_number}</Text>
-                    <EcourtsLookup cnr={caseData.cnr_number} />
+                    <EcourtsLookup
+                      cnr={caseData.cnr_number}
+                      onImport={
+                        canImport
+                          ? (opened) => {
+                              if (opened) setPortal(opened);
+                              setImporting(true);
+                            }
+                          : undefined
+                      }
+                    />
                   </Group>
                 ) : (
                   caseData[field] || notSet
@@ -82,6 +101,9 @@ export function CourtDetailsCard({ caseData }: { caseData: CaseDetail }) {
           </DataList.Item>
         </DataList>
       </Stack>
+      {importing && (
+        <EcourtsImportModal caseData={caseData} onReopen={() => openEcourtsWindow(portal)} onClose={() => setImporting(false)} />
+      )}
     </Card>
   );
 }

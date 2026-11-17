@@ -17,6 +17,7 @@ import RouteErrorPage from './pages/RouteErrorPage';
 const LoginPage = lazy(() => import('./pages/LoginPage'));
 const MfaPage = lazy(() => import('./pages/MfaPage'));
 const InviteAcceptPage = lazy(() => import('./pages/InviteAcceptPage'));
+const EcourtsReceivePage = lazy(() => import('./pages/EcourtsReceivePage'));
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 const CasesPage = lazy(() => import('./pages/CasesPage'));
 const CaseDetailPage = lazy(() => import('./pages/CaseDetailPage'));
@@ -50,6 +51,10 @@ export const routes: RouteObject[] = [
   { path: ADD_ACCOUNT_PATH, element: page(LoginPage, true), errorElement: <RouteErrorPage /> },
   { path: '/login/mfa', element: page(MfaPage, true), errorElement: <RouteErrorPage /> },
   { path: '/invite/:token', element: page(InviteAcceptPage, true), errorElement: <RouteErrorPage /> },
+  // Where the *Send to Verdictum* bookmark brings the eCourts window (FU-47; `ECOURTS_RECEIVE_PATH` of
+  // `features/hearings/ecourtsBridge.ts`, not imported here to keep it out of the first bundle): public, it
+  // only hands the page text to a waiting case page in the same browser.
+  { path: '/ecourts-receive', element: page(EcourtsReceivePage, true), errorElement: <RouteErrorPage /> },
   {
     path: '/',
     element: (

@@ -250,8 +250,13 @@ describe('CaseDetailPage', () => {
     expect(await screen.findByText('No hearings yet')).toBeInTheDocument();
   });
 
-  it('offers a manual eCourts lookup next to the CNR number: it copies the number and opens the official page', async () => {
-    const api = setup(makeCaseDetail({ content_language: 'en', cnr_number: 'MHPU010011872026' }));
+  it('offers an eCourts lookup next to the CNR number: it copies the number, opens the official page in a small window and waits for its text', async () => {
+    const api = setup(makeCaseDetail({ content_language: 'en', cnr_number: 'MHPU010011872026' })).on(
+      'GET',
+      `${CASE_PATH}/hearings`,
+      { items: [], today: '2026-11-17', next_hearing_id: null, in_my_calendar: false },
+    );
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
     const { user } = render(`/cases/${CASE_ID}`, makeMe({ locale: 'en', firm: makeIndiaFirm() }));
     const row = await screen.findByTestId('court-cnr_number');
     expect(row).toHaveTextContent('MHPU010011872026');
@@ -268,14 +273,34 @@ describe('CaseDetailPage', () => {
       expect(link).toHaveAttribute('target', '_blank');
       expect(link).toHaveAttribute('rel', 'noopener noreferrer');
     }
-    // jsdom cannot open a tab: stop the link's navigation, keep its click handler.
-    document.addEventListener('click', (event) => event.preventDefault(), { capture: true, once: true });
+    expect(within(menu).getByRole('menuitem', { name: 'Fill in from an eCourts page' })).toBeInTheDocument();
     await user.click(district);
     expect(await screen.findByText('CNR number MHPU010011872026 copied. Paste it on the eCourts page.')).toBeInTheDocument();
     await expect(navigator.clipboard.readText()).resolves.toBe('MHPU010011872026');
-    // Nothing is sent to eCourts, and Verdictum's own API is not asked either.
+    // A small window instead of the link's tab, cut off from Verdictum; the dialog waits for the page's text.
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(open.mock.calls[0]?.[0]).toBe('https://services.ecourts.gov.in/');
+    expect(open.mock.calls[0]?.[2]).toMatch(/popup=yes,noopener/);
+    const dialog = await screen.findByRole('dialog', { name: 'Details from eCourts' });
+    expect(dialog).toHaveTextContent('Waiting for the eCourts page…');
+    await user.click(within(dialog).getByRole('button', { name: 'Open eCourts again' }));
+    expect(open).toHaveBeenCalledTimes(2);
+    // Nothing is sent to eCourts: only Verdictum's own API is asked (for the case's hearings).
     expect(api.calls.filter((call) => call.url.hostname !== window.location.hostname)).toEqual([]);
     expect(api.calls.some((call) => /ecourts/i.test(call.url.href))).toBe(false);
+  });
+
+  it('offers a viewer the eCourts window only, without filling in details', async () => {
+    setup(makeCaseDetail({ content_language: 'en', cnr_number: 'MHPU010011872026', my_role: 'viewer' }));
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    const { user } = render(`/cases/${CASE_ID}`, makeMe({ locale: 'en', firm: makeIndiaFirm() }));
+    const row = await screen.findByTestId('court-cnr_number');
+    await user.click(within(row).getByRole('button', { name: 'Check on eCourts' }));
+    const menu = await screen.findByRole('menu');
+    expect(within(menu).queryByRole('menuitem', { name: 'Fill in from an eCourts page' })).not.toBeInTheDocument();
+    await user.click(within(menu).getByRole('menuitem', { name: 'High Courts' }));
+    expect(open.mock.calls[0]?.[0]).toBe('https://hcservices.ecourts.gov.in/');
+    expect(screen.queryByRole('dialog', { name: 'Details from eCourts' })).not.toBeInTheDocument();
   });
 
   it('offers no eCourts lookup while the case has no CNR number', async () => {

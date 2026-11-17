@@ -682,32 +682,31 @@ machine translations awaiting native review (an *MT* badge in the dropdown); the
 first use (`ensureLanguageLoaded`), and every font stack of the app (`frontend/src/theme.ts`, the document viewer's
 serif stack; `fontStacks.test.ts`) uses the self-hosted Noto Sans Devanagari font for Devanagari text
 (`@fontsource/noto-sans-devanagari`, OFL-1.1, loaded through a `unicode-range` only for Devanagari text, so CSP
-`font-src 'self'` holds). All four locales have the same 1,792 keys in eleven namespaces (`parity.test.ts`). The
-Hindi and Marathi texts were machine-translated on 2026-10-20; as of 2026-10-27 the review by native speakers and
-an Indian advocate had not started. Review status, glossary and rules are in [translations.md](translations.md). The backend never returns user-facing prose for the UI to
-show verbatim; it returns codes. Domain output (analysis, answers, drafts) never follows the UI
-language: it is Hungarian in firms of the Hungarian legal profile (by prompt design) and English, Hindi or Marathi in
-firms of the India profile (the case's or the template's language, `languages.output_language_for`). Users pick their language in a dropdown (`components/LanguageSwitch.tsx`);
-it is stored on the account (`users.locale`, `en` for new accounts) and on the device (`localStorage` key
-`verdictum.lang`). Without a language stored on the device the UI starts in English; the browser's language is
-never detected, so a browser set to Hungarian also starts in English. After sign-in the account's language
-applies, unless one was picked on a sign-in page in the same tab (`sessionStorage`): that choice is saved to the
-account instead. `users.locale` accepts `en`, `hu`, `hi` and `mr` (migration `0002`). The UI language is
-independent of the language of documents, OCR, search and AI output. Firm categories (case types, stages,
-objectives) are shown in the UI language with the chain UI language → English → Hungarian (`taxonomyLabel` in
-`api/auth.ts`, the backend's `TaxItem` order), so the Hindi and Marathi interfaces fall back to English, never to
-Hungarian. The template editor's language is the drafts' content language: it offers the output languages of the
-firm's legal profile, plus the template's stored language when that is another one, with option labels in the UI
-language. Page labels are stored in the document's language (`3. oldal`, `Page 3`, `पृष्ठ 3`) and shown in the UI
-language (`i18n/pageLabel.ts`); draft paragraphs carry the draft's language as the `lang` attribute (`hu` for a
-Hungarian draft, whose version records no language). The Mantine theme is built in the UI language
-(`components/AppMantineProvider.tsx`), so the close buttons of dialogs and drawers, the password show/hide toggle
-and the pagination arrows are named in it; the browser tab title is `<page> – Verdictum` in the UI language
-(`components/useDocumentTitle.ts`); the date filters of the audit log and the usage report show days in the UI
-language's format (`features/admin/DayInput.tsx`, `@mantine/dates`). The demo
-seed's illustrative usage rows store the model as `claude-opus-5-5 (illustrative)` (older databases:
-`(illusztratív)`); the usage report shows that suffix in the UI language (`illustrativeModel` in
-`features/admin/adminUtils.ts`).
+`font-src 'self'` holds). All four locales have the same 1,867 keys (2026-11-17) in eleven namespaces
+(`parity.test.ts`). The Hindi and Marathi texts were machine-translated on 2026-10-20; as of 2026-10-27 the review by
+native speakers and an Indian advocate had not started. Review status, glossary and rules are in
+[translations.md](translations.md). The backend never returns user-facing prose for the UI to show verbatim; it returns
+codes. Domain output (analysis, answers, drafts) never follows the UI language: it is Hungarian in firms of the
+Hungarian legal profile (by prompt design) and English, Hindi or Marathi in firms of the India profile (the case's or
+the template's language, `languages.output_language_for`). Users pick their language in a dropdown
+(`components/LanguageSwitch.tsx`); it is stored on the account (`users.locale`, `en` for new accounts) and on the device
+(`localStorage` key `verdictum.lang`). Without a language stored on the device the UI starts in English; the browser's
+language is never detected, so a browser set to Hungarian also starts in English. After sign-in the account's language
+applies, unless one was picked on a sign-in page in the same tab (`sessionStorage`): that choice is saved to the account
+instead. `users.locale` accepts `en`, `hu`, `hi` and `mr` (migration `0002`). The UI language is independent of the
+language of documents, OCR, search and AI output. Firm categories (case types, stages, objectives) are shown in the UI
+language with the chain UI language → English → Hungarian (`taxonomyLabel` in `api/auth.ts`, the backend's `TaxItem`
+order), so the Hindi and Marathi interfaces fall back to English, never to Hungarian. The template editor's language is
+the drafts' content language: it offers the output languages of the firm's legal profile, plus the template's stored
+language when that is another one, with option labels in the UI language. Page labels are stored in the document's
+language (`3. oldal`, `Page 3`, `पृष्ठ 3`) and shown in the UI language (`i18n/pageLabel.ts`); draft paragraphs carry
+the draft's language as the `lang` attribute (`hu` for a Hungarian draft, whose version records no language). The
+Mantine theme is built in the UI language (`components/AppMantineProvider.tsx`), so the close buttons of dialogs and
+drawers, the password show/hide toggle and the pagination arrows are named in it; the browser tab title is `<page> –
+Verdictum` in the UI language (`components/useDocumentTitle.ts`); the date filters of the audit log and the usage report
+show days in the UI language's format (`features/admin/DayInput.tsx`, `@mantine/dates`). The demo seed's illustrative
+usage rows store the model as `claude-opus-5-5 (illustrative)` (older databases: `(illusztratív)`); the usage report
+shows that suffix in the UI language (`illustrativeModel` in `features/admin/adminUtils.ts`).
 
 ### 8.6 Logging, request ids and audit
 
