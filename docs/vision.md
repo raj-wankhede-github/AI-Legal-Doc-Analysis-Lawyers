@@ -1296,7 +1296,7 @@ Verdictum deliberately does **not**:
   They run when a PostgreSQL database or Tesseract is available, as in CI: on 2026-11-02 the full suite on
   PostgreSQL 17 had 2,613 passed and 8 skipped, and the `backend` job, with Tesseract, 2,555 passed and 66
   skipped, then the 66 PostgreSQL-only tests passed.
-- 1,299 frontend tests in 73 files (all passing on 2026-11-17), and 94 sample-document tests.
+- 1,355 frontend tests in 78 files (all passing on 2026-11-17, after OB-28 and FU-47), and 94 sample-document tests.
 - Clean results from ruff, mypy (strict), eslint, tsc, bandit and pip-audit.
 - On GitHub Actions all five CI jobs pass (most recently on 2026-10-26, on the phase 4 code): backend
   (SQLite, 95% coverage), backend on PostgreSQL, frontend, sample documents, and container images (builds,
