@@ -128,12 +128,14 @@ change of a user's e-mail address of 2026-11-16 (FU-41: the 10 `admin:users.acti
 `account:hearing_reminders.*` keys of the same day (FU-46, listed below), plus the 6 `cases:court.ecourts_*` keys of the
 same day (FU-47, listed below), plus the 21 keys of the calendar subscription link of the same day (FU-48, listed
 below), plus the 13 keys of each user's own calendar of the same day (FU-50, listed below), plus the 19 keys of the
-morning reminder and the firm's reminder times of the same day (FU-51, listed below). Both translations were
-machine-written on 2026-10-20 (Hindi by WP2a, Marathi by WP2b); the strings changed on 2026-10-21 for the English
-default (placeholder examples, missing-data marker hints, the illustrative label) were machine-written that day, and so
-were the Hindi and Marathi texts of the 2026-10-27 keys, of `drafts:review.deleted_sources` (2026-10-28; native review
-pending, like the rest) and of the reworded `errors:alert.retry_after` (now a duration such as "15 minutes" instead of
-seconds), `errors:rate_limited` (no longer "wait a moment", which the named wait could contradict) and
+morning reminder and the firm's reminder times of the same day (FU-51, listed below), minus `cases:fields.my_role`, the
+header of the case list's role column, removed on 2026-11-17 (OB-28: the role moved under the case title), plus the 45
+keys of the details from eCourts of 2026-11-17 (FU-47, listed below). Both translations were machine-written on
+2026-10-20 (Hindi by WP2a, Marathi by WP2b); the strings changed on 2026-10-21 for the English default (placeholder
+examples, missing-data marker hints, the illustrative label) were machine-written that day, and so were the Hindi and
+Marathi texts of the 2026-10-27 keys, of `drafts:review.deleted_sources` (2026-10-28; native review pending, like the
+rest) and of the reworded `errors:alert.retry_after` (now a duration such as "15 minutes" instead of seconds),
+`errors:rate_limited` (no longer "wait a moment", which the named wait could contradict) and
 `documents:search.placeholder` (the en, hi and mr texts for a Hungarian-profile firm say how to search instead of naming
 translated terms that cannot match Hungarian documents). The Hindi and Marathi texts of the 4 rupee keys of 2026-10-28
 and of the reworded `admin:usage.budget.disabled` (no longer "USD 0 budget", since these interfaces show rupees) were
@@ -380,6 +382,17 @@ review pending**; the Hungarian ones were written with the English ones. *eCourt
 (the name of the service and of its number); *case status* is मामला स्थिति and प्रकरण स्थिती, *district and taluka
 courts* ज़िला और तालुका न्यायालय and जिल्हा व तालुका न्यायालये, *High Courts* उच्च न्यायालय and उच्च न्यायालये (verify),
 and in Hungarian *kerületi és taluka bíróságok* and *Felsőbíróságok (High Courts)*.
+
+The 45 keys of the details from eCourts of 2026-11-17
+([FU-47](follow-ups.md#fu-47-fill-in-the-court-details-and-the-next-date-from-ecourts-by-cnr-number)) are
+`cases:court.ecourts_import` (the menu entry *Fill in from an eCourts page*) and the 44 `cases:ecourts_import.*` keys of
+the dialog *Details from eCourts* and of the receiving page `/ecourts-receive` (`ecourts_import.receive.*`);
+`cases:court.ecourts_hint` changed the same day (the page opens in a small window). Their Hindi and Marathi texts are
+machine-written, **native review pending**; the Hungarian ones were written with the English ones. *Send to Verdictum*
+is *Verdictum को भेजें* and *Verdictum ला पाठवा* (*Küldés a Verdictumba*), *bookmarks bar* बुकमार्क बार in both,
+*disposed* निस्तारित and निकाली (verify), *nature of disposal* निस्तारण का प्रकार and निकालाचे स्वरूप (verify);
+*eCourts*, *CNR*, *CAPTCHA* and the key names *Ctrl+A* keep their Latin letters. The Marathi texts use the formal आपण,
+आपल्या and आपण … शकता.
 
 The 21 keys of the calendar subscription link of 2026-11-16
 ([FU-48](follow-ups.md#fu-48-a-private-calendar-subscription-link-that-stays-up-to-date)) are the 19
