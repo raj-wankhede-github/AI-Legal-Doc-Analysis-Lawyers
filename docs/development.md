@@ -987,7 +987,10 @@ the Devanagari OCR self-test in the api image, Trivy scans and a compose smoke t
 [§8.3](#83-functional-browser-journeys) or the screenshot baselines of [§8.4](#84-screenshot-baselines-of-key-screens),
 which the workflow *Browser journeys* runs weekly and by hand.
 Commit messages and PR descriptions should say which requirement or document
-the change relates to.
+the change relates to. A pull request opened on the GitHub website starts from the template
+[pull_request_template.md](pull_request_template.md): the title with its OB or FU ids, what changed, why, how it was
+tested, a checklist of this repository's rules and the local checks. `gh pr create --body` does not fill it in, so a
+pull request created from the command line writes the same sections into its body.
 
 ### 14.1 Branches, pull requests and merging
 

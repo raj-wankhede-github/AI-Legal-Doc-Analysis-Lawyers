@@ -48,7 +48,7 @@ demo provider by default (no API key, no cost), or Claude through the direct API
 | `frontend/` | React 19 + TypeScript SPA (Vite, Mantine, TanStack Query, i18next); `src/i18n/locales/{en,hu,hi,mr}/` |
 | `frontend/e2e/` | Playwright, five projects of `frontend/playwright.config.ts`: `functional` (the default, Chromium), 50 user journeys in 20 files of `functional/` (`*.spec.ts`, helpers in `support.ts`, `support-g1.ts` to `support-g4.ts` per group, `support-cli.ts` and `support-mail.ts`; axe-core in `a11y.spec.ts`; ADR 0018), run weekly and by hand in CI by `.github/workflows/browser-journeys.yml`; `functional-firefox` and `functional-webkit` (`default: false`, by hand); `screenshots` (`default: false`), the screenshot specs, one per demo firm (`screenshots.spec.ts`, `screenshots-in.spec.ts`); `visual` (`default: false`; by hand, and in `browser-journeys.yml` before the journeys), screenshot baselines of five key screens compared with `toHaveScreenshot()` (`visual/key-screens.spec.ts`, baselines next to it in `key-screens.spec.ts-snapshots/`, `win32` and `linux`, the latter written on the CI runner; FU-26, FU-33) |
 | `samples/` | Fictional Hungarian sample case; `samples/in/` and `samples/ocr-smoke/` fictional Indian documents and OCR proof pages; generators and checks in `samples/source/` |
-| `docs/` | Index `docs/README.md`; work lists `open-bugs.md` and `follow-ups.md`; architecture, data model, API, security, testing, development, deployment, AI costs (`ai-costs.md`), translations, ADRs (`docs/adr/`), India design and owner decisions (`design/indic/`); screenshots in `docs/images/screenshots/` (Hungarian, locked), `screenshots-en/` and `screenshots-in/{en,hi,mr}/` (Indian demo firm) |
+| `docs/` | Index `docs/README.md`; work lists `open-bugs.md` and `follow-ups.md`; the pull request template `pull_request_template.md`; architecture, data model, API, security, testing, development, deployment, AI costs (`ai-costs.md`), translations, ADRs (`docs/adr/`), India design and owner decisions (`design/indic/`); screenshots in `docs/images/screenshots/` (Hungarian, locked), `screenshots-en/` and `screenshots-in/{en,hi,mr}/` (Indian demo firm) |
 | `deploy/`, `docker-compose.yml`, `.github/workflows/` | Caddy, PostgreSQL roles, scripts, compose stack, CI (`ci.yml`; `browser-journeys.yml`, the Playwright journeys weekly and by hand) |
 
 ## Commands
@@ -179,6 +179,9 @@ behave exactly as before any multilingual change.
 - One branch per change, from an up-to-date `main` (`fix/…`, `feature/…`, `docs/…`). Split dependent work into
   small stacked PRs: one branch per PR, each true and tested on its own. Run lint, types and the affected tests
   before pushing (`docs/development.md` §14).
+- A PR description follows the template `docs/pull_request_template.md` (title with the OB or FU ids at the end,
+  What changed, Why, How it was tested, Checklist). GitHub fills it in only on the website: with
+  `gh pr create --body`, write the same sections yourself.
 - CI (`.github/workflows/ci.yml`) runs on every pull request, stacked ones included. GitHub Actions minutes are
   limited (private repository, 2,000 free minutes a month; the owner's choice of 2026-11-02 is in
   `USER_DECISIONS.md`): a pull request runs `Changes`, `Backend` (SQLite suite in parallel, then the
