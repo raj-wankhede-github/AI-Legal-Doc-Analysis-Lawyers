@@ -288,7 +288,7 @@ independent penetration test. Before production use, work through the
 | Static and security checks | ruff, mypy `--strict`, eslint, `tsc`, bandit, pip-audit | Clean; bandit has no findings and pip-audit reports no known vulnerabilities |
 | Docker stack | Production-mode compose stack with Caddy, PostgreSQL 17 and Tesseract | Verified end to end locally: CLI admin, then sign-in, upload, OCR of the scanned invoice, search and demo analysis. A backup was taken and its database dump restored into a scratch database; restoring the document store has not been drilled yet. On 2026-10-19 the demo seed ran in the stack (local evaluation profile) on PostgreSQL 17: all five sample documents were processed, the scanned invoice by Tesseract OCR. On 2026-10-26 (phase 3) the stack with the `hin`/`mar` image seeded all three demo firms (a second run changed nothing, and an older Hungarian-only demo got the Indian firm added), read the scanned Marathi memo with `mar+eng`, passed the language smoke test (`deploy/scripts/smoke_languages.py`, 52 checks) and the new screens were checked in Chromium. On 2026-10-27 (phase 4) the stack with the calibrated image seeded both demo sets, showed the Marathi memo as OCR'd (confidence 91.9, no warning), found `धनादेश` and the Devanagari-digit `००४५१२` (also in the English documents), answered questions with citations, generated and exported a Marathi draft, and passed the language smoke test again (52 checks). On 2026-10-28 (gate of the AI model settings) a stack built from this code migrated to `0004` and was seeded; in Chromium the admin of the Indian demo firm changed Q&A to Sonnet 5.5 with effort Medium and Revise with AI to Haiku 5.5 with effort Low in the card *AI model and effort per feature* (one audit entry per feature with the previous and new model and effort, readable in English and Hindi), the lawyer of the firm had no administration menu, got 403 from `/api/admin/ai-settings` and could still ask questions, and with the budget at 0 or below the month's spend Q&A, an analysis step, a new draft and a revision were refused with 402 `ai_budget_exceeded` while viewing documents, search, manual edits and the Word export kept working; the Hungarian UI showed the card in Hungarian. |
 | Browser, `frontend/e2e/screenshots.spec.ts` and `screenshots-in.spec.ts` | Playwright in Chromium against the seeded Docker stack: real sign-in, 23 screens in an English run (22 in a Hungarian run), soft checks of the seeded content; the Indian demo firm's set in English (13), Hindi (3) and Marathi (3) | **23 passed** for the English set and **13 + 3 + 3 passed** for the Indian set (2026-10-27, local run against a freshly built and seeded stack with the fixes of the UI test campaign); the Hungarian set is from 2026-10-19, before the language dropdown (22 passed). It produces the [screenshots](docs/screenshots.md); it is not a functional test suite and does not run in CI. |
-| Browser, functional journeys, `frontend/e2e/functional/` | Playwright in Chromium (Firefox and WebKit by hand) against a running, freshly seeded stack with the demo provider: 50 user journeys, 52 tests in 20 files, through the real interface, API, worker and database, with axe-core for accessibility ([below](#functional-browser-journeys-playwright)) | See [docs/testing.md §6.1](docs/testing.md#61-functional-browser-journeys-playwright). In CI weekly and by hand (since 2026-11-05, workflow *Browser journeys*, Chromium). |
+| Browser, functional journeys, `frontend/e2e/functional/` | Playwright in Chromium (Firefox and WebKit by hand) against a running, freshly seeded stack with the demo provider: 50 user journeys, 52 tests in 20 files, through the real interface, API, worker and database, with axe-core for accessibility ([below](#functional-browser-journeys-playwright)) | See [docs/testing.md §6.1](docs/testing.md#61-functional-browser-journeys-playwright). In CI weekly and by hand (since 2026-11-05, workflow *Browser journeys*, Chromium), and on every pull request that changes code (since 2026-11-17, the owner's rule). |
 | Browser, screenshot baselines, `frontend/e2e/visual/` | Playwright in Chromium against the journeys' stack: five key screens (the sign-in page, light and dark, the dashboard, the source drawer, the draft editor) compared with committed baselines through `toHaveScreenshot()`, dates and the greeting masked (since 2026-11-12, [FU-26](docs/follow-ups.md#fu-26-compare-a-few-key-screens-with-screenshot-baselines)) | **5 passed** twice in a row on the local development stack, and twice after a fresh reseed (2026-11-12); a deliberate theme or CSS change failed them with a diff image. By hand with the Windows baselines, and since 2026-11-13 in CI before the journeys with Linux baselines written on the runner ([FU-33](docs/follow-ups.md#fu-33-linux-baselines-of-the-key-screens-and-a-ci-run)): 5 passed there in two runs, and the brand navy one shade lighter failed four of them with diff images ([docs/testing.md §6.2](docs/testing.md#62-screenshot-baselines-of-key-screens-playwright-visual)). |
 
 The CI workflow (`.github/workflows/ci.yml`) has seven jobs:
@@ -305,10 +305,14 @@ The CI workflow (`.github/workflows/ci.yml`) has seven jobs:
   the CSP and other security headers through Caddy.
 
 A second workflow, `.github/workflows/browser-journeys.yml` (*Browser journeys*, since 2026-11-05), runs the
-[functional browser journeys](#functional-browser-journeys-playwright) in Chromium against the Docker Compose stack
-with the demo seed (since pull request #62 with `VERDICTUM_RATE_LIMIT_ENABLED=false` and `E2E_CLI`): weekly on
-Monday, by hand (*Run workflow*), and on a pull request that changes the workflow itself, not on other pushes or
-pull requests (the product owner's choice of 2026-11-05).
+[functional browser journeys](#functional-browser-journeys-playwright) and, before them, the five key screens in
+Chromium against the Docker Compose stack with the demo seed (since pull request #62 with
+`VERDICTUM_RATE_LIMIT_ENABLED=false` and `E2E_CLI`): on every pull request that changes code (a change outside
+`docs/` and top-level `*.md` files, the same rule as the `changes` job; since 2026-11-17, the product owner's rule
+"every code change should trigger this test/playwright", [USER_DECISIONS.md](docs/design/indic/USER_DECISIONS.md)),
+weekly on Monday on `main` and by hand (*Run workflow*); not on pushes to `main`, whose pull request ran them on the
+same code. A run takes about 19 minutes. Until 2026-11-17 it ran only weekly, by hand and on a pull request that
+changed the workflow itself (the product owner's choice of 2026-11-05).
 
 The `backend` job installs Tesseract with the `hun`, `eng`, `hin` and `mar` models, so the real-OCR tests run
 there. The `docker` job also checks that the api image lists all four Tesseract models and runs the Hindi and
@@ -385,11 +389,14 @@ stack) and, for journey 11's expired link and journey 15's doubled sign-in lock,
 `python -m verdictum.cli`; journey 38 also reads its batch-draft e-mails when `E2E_MAIL_API` names a mail catcher that
 receives the stack's e-mail (Mailpit, the compose profile `mail`, a test stack only), and journey 50 switches firm C's
 AI vision only on a stack with `VERDICTUM_OCR_VISION_FALLBACK=true`. They put back what they change,
-also after a failure or a timeout. In CI they run weekly
-and by hand, in Chromium, in the workflow *Browser journeys* against the Docker stack (`gh workflow run
-browser-journeys.yml`; the product owner's choice of 2026-11-05,
-[FU-24](docs/follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), to save GitHub Actions minutes; run them
-by hand before merging a change to a screen they cover. They found the defects [OB-8 to OB-21](docs/open-bugs.md),
+also after a failure or a timeout. In CI they run in Chromium, in the workflow *Browser journeys* against the Docker
+stack: weekly and by hand since 2026-11-05 (`gh workflow run browser-journeys.yml`; the product owner's choice of
+2026-11-05, [FU-24](docs/follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), and on every pull request
+that changes code since 2026-11-17 (the owner's rule of 2026-11-17,
+[USER_DECISIONS.md](docs/design/indic/USER_DECISIONS.md)). The same rule says that every new feature ships with unit
+tests (pytest, Vitest) and a journey, or a step in an existing one, that drives it in the browser, and that every
+code change runs the affected unit tests and the full journeys on a freshly seeded stack of its own before its push;
+the pull request's CI then runs the journeys again. They found the defects [OB-8 to OB-21](docs/open-bugs.md),
 most of them fixed in the same change; what they still leave out is in [docs/testing.md
 §13](docs/testing.md#13-gaps-and-next-steps) and follow-up FU-28. Since 2026-11-12 the project `visual`
 (`npm run e2e:visual`) also compares how five key screens look (the sign-in page, light and dark, the dashboard,
@@ -799,10 +806,10 @@ The full index, with a reading order for each audience, is [docs/README.md](docs
   firm's AI vision switch with scans read by the demo provider's simulated AI vision; Firefox
   and WebKit by hand ([Functional browser journeys](#functional-browser-journeys-playwright),
   [ADR 0018](docs/adr/0018-functional-end-to-end-tests-with-playwright.md)). In CI weekly and by hand since
-  2026-11-05 (`.github/workflows/browser-journeys.yml`). The work fixed eight defects it found (OB-8 to OB-15) and
-  added new recovery codes and the test-only CLI command `expire-invitation`. Since 2026-11-12 five key screens are
-  also compared with screenshot baselines, by hand (`npm run e2e:visual`, FU-26), and since 2026-11-13 in the
-  weekly CI run too (FU-33).
+  2026-11-05 (`.github/workflows/browser-journeys.yml`); on every code pull request since 2026-11-17 (the owner's
+  rule). The work fixed eight defects it found (OB-8 to OB-15) and added new recovery codes and the test-only CLI
+  command `expire-invitation`. Since 2026-11-12 five key screens are also compared with screenshot baselines, by
+  hand (`npm run e2e:visual`, FU-26), and since 2026-11-13 in CI with the journeys too (FU-33).
 - **Demo data and screenshots** (2026-10-19). The demo seed (`python -m verdictum.seed`, `make seed`,
   `make stack-seed`) loads two fictional Hungarian firms (and, since phase 3, an Indian one), their users,
   categories, default templates and cases, and the sample case with its documents, analyses, questions and drafts,
@@ -899,7 +906,8 @@ status of each phase are in [docs/design/indic/README.md](docs/design/indic/READ
    ([FU-23](docs/follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)), 49 since
    2026-11-12 ([FU-32](docs/follow-ups.md#fu-32-ai-output-on-a-hindi-case),
    [FU-30](docs/follow-ups.md#fu-30-the-firms-ai-vision-switch-on-a-test-stack)), and run
-   in CI weekly and by hand ([FU-24](docs/follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)); since
+   in CI weekly and by hand ([FU-24](docs/follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), and on
+   every code pull request since 2026-11-17 (the owner's rule); since
    2026-11-12 they allow-list no accessibility defect (OB-16 to OB-19 were fixed) and five key screens are compared
    with screenshot baselines
    ([FU-26](docs/follow-ups.md#fu-26-compare-a-few-key-screens-with-screenshot-baselines)), since 2026-11-13 also

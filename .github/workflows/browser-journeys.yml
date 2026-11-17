@@ -8,15 +8,19 @@
 # (journey 51's queues a hearing reminder with the CLI and reads it), and with AI vision off (the default) journey
 # 50 skips; all annotate the run.
 #
-# When (the product owner's choice of 2026-11-05, "Weekly and by hand please"; FU-24):
+# When (the product owner's rule of 2026-11-17: "make it a rule that every feature added should have a test
+# included along with playwright. every code change should trigger this test/playwright."; before, the choice of
+# 2026-11-05, "Weekly and by hand please", FU-24):
+# * on every pull request that changes code: a change outside docs/ and top-level *.md files, as the Changes job
+#   of ci.yml decides (a docs-only pull request runs nothing here); a change to this file counts as code;
 # * weekly, on Monday at 03:17 UTC (08:47 in India, 04:17 or 05:17 in Budapest), on main;
-# * by hand: Actions > Browser journeys > Run workflow (any branch), or `gh workflow run browser-journeys.yml`;
-# * on a pull request that changes this file, so a change to the workflow is tried before it is merged.
-# Not on other pushes or pull requests (Actions minutes are limited): the ten journeys of 2026-11-05 took about 5
-# minutes a run; the 47 since pull request #61 took about 16 (15 min 56 s on 2026-11-06, the tests 12.0 min); the 49
-# journeys and the five key screens since 2026-11-13 take about 19 (18 min 56 s, the screens 21 s, the journeys'
-# 51 tests 14.3 min), about 76 to 95 minutes a month; journey 51 (the hearing diary, FU-45) joined them on
-# 2026-11-16, 50 journeys and 52 tests since.
+# * by hand: Actions > Browser journeys > Run workflow (any branch), or `gh workflow run browser-journeys.yml`.
+# Not on pushes to main: the pull request ran the journeys on the same code. A new push to a pull request cancels
+# its earlier run (concurrency below), which still costs the minutes it used. Run times: the ten journeys of
+# 2026-11-05 took about 5 minutes a run; the 47 since pull request #61 about 16 (15 min 56 s on 2026-11-06, the
+# tests 12.0 min); the 49 journeys and the five key screens since 2026-11-13 about 19 (18 min 56 s, the screens
+# 21 s, the journeys' 51 tests 14.3 min); journey 51 (the hearing diary, FU-45) joined them on 2026-11-16, 50
+# journeys and 52 tests since. So a code pull request costs about 19 Actions minutes here, on top of ci.yml.
 # Weekly stays the schedule (the owner's answer "23a" of 2026-11-06).
 #
 # What a run does (the input "run" of a run by hand; the weekly run and pull requests do the first):
@@ -48,8 +52,11 @@ on:
           - screenshots-only
           - update-linux-baselines
   pull_request:
-    paths:
-      - .github/workflows/browser-journeys.yml
+    # Every code change (the owner's rule of 2026-11-17): left out only when every changed file is under docs/ or
+    # a top-level Markdown file, as ci.yml's Changes job decides.
+    paths-ignore:
+      - "docs/**"
+      - "*.md"
 
 permissions:
   contents: read

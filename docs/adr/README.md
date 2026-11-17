@@ -25,7 +25,8 @@ the demo provider, not in CI at first; ADR 0009, whose Tests row said that no fu
 amendment that points to it. ADR 0018 got an amendment on 2026-11-05: the journeys run in CI weekly and by hand
 (`.github/workflows/browser-journeys.yml`); and a second one the same day: 47 journeys after the product owner's
 answers (a fresh user per journey on a test stack without rate limits, Firefox and WebKit by hand, axe-core as a new
-development dependency, two phone sizes, a test-only CLI step through `E2E_CLI`).
+development dependency, two phone sizes, a test-only CLI step through `E2E_CLI`); and a third on 2026-11-17: the
+journeys run on every pull request that changes code, and every new feature ships with a journey or a journey step.
 
 ## Index
 

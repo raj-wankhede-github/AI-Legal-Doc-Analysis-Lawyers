@@ -30,6 +30,8 @@ Entry:
 - [ ] Docs kept true ("Keeping the documentation current" in docs/README.md); a finished OB or FU entry is moved to
       "Closed" or "Done" with its date and this pull request
 - [ ] Anything left for later is recorded in docs/open-bugs.md or docs/follow-ups.md
+- [ ] A new feature has its unit tests and a Playwright journey or journey step; the functional journeys passed on a
+      freshly seeded stack, and this pull request's Browser journeys run is green. Or: a docs-only change
 - [ ] Schema change: a new Alembic migration with a working downgrade(), HEAD and the revision's tests in
       test_migrations.py, `make test-pg ARGS="-m postgres"` passed; a new tenant table has firm_id, an RLS policy,
       grants and an RLS_TABLES entry. Or: no schema change
@@ -58,9 +60,10 @@ Entry:
      A change to docs/ or top-level *.md files only: cd backend && .venv/Scripts/python -m pytest -q -m docs
      (CI then runs only Changes and Docs check).
 
-     Not run by a pull request's CI, so run them yourself when they apply:
-       - a screen, label, route or seed record a journey uses: cd frontend && npm run e2e against a freshly seeded
-         stack of its own (docs/development.md §8.3), or gh workflow run browser-journeys.yml --ref <branch>
+     Every code change, before its push (the owner's rule of 2026-11-17; the pull request's CI runs them too, in the
+     workflow Browser journeys):
+       - the functional journeys: cd frontend && npm run e2e against a freshly seeded stack of its own
+         (docs/development.md §8.3); a new feature adds a journey or a journey step
        - the look of a key screen: cd frontend && npm run e2e:visual (§8.4)
 
      Rules no check catches:

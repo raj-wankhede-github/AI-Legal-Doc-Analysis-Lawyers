@@ -534,8 +534,8 @@ Rate limiting is a fixed-window counter in the database (`security/rate_limit.py
 `INSERT … ON CONFLICT DO UPDATE … RETURNING` and commits in its own transaction, so it needs no Redis. It
 can be disabled with `VERDICTUM_RATE_LIMIT_ENABLED=false`; keep it enabled in production. A test stack of its own
 for the functional browser journeys runs with it off (they invite a fresh user per journey, more than the invitation
-limits allow; the weekly CI run since pull request #62); never a production or shared stack. The per-account
-lockout is stored on the user row and stays on.
+limits allow; the CI runs of *Browser journeys* since pull request #62); never a production or shared stack. The
+per-account lockout is stored on the user row and stays on.
 
 **Testing aid `expire-lock`** (since 2026-11-12, `python -m verdictum.cli expire-lock --email <address>`,
 [development.md §7.3](development.md#73-testing-aid-end-a-sign-in-lock),
@@ -1256,9 +1256,10 @@ make test-pg ARGS="-m postgres"    # RLS / roles / migration tests in a throwawa
 make test-frontend                 # Vitest
 ```
 
-**In a browser** (since 2026-11-04; in CI weekly and by hand since 2026-11-05, in Chromium): the functional
-Playwright journeys ([testing.md §6.1](testing.md#61-functional-browser-journeys-playwright)) check these controls end
-to end against the real server:
+**In a browser** (since 2026-11-04; in CI weekly and by hand since 2026-11-05, and on every pull request that
+changes code since 2026-11-17, in Chromium): the functional Playwright journeys
+([testing.md §6.1](testing.md#61-functional-browser-journeys-playwright)) check these controls end to end against the
+real server:
 
 - **sign-in and two-step verification:** enrolment, the password alone refused (`403 mfa_required`), a wrong code and
   the enrolment's code refused (the replay guard, recorded when the server's window allowed the check), recovery
@@ -1285,7 +1286,7 @@ to end against the real server:
   test: a password-protected PDF, a PDF one page over the page limit, a compression bomb and a remote template
   refused, each with its translated reason and the rule it hit
   ([FU-31](follow-ups.md#fu-31-upload-refusals-that-need-special-files)); a duplicate warned (journey 34);
-- **the batch-draft e-mail** (on a stack with a mail catcher, since 2026-11-12; not in the weekly CI run): sent to
+- **the batch-draft e-mail** (on a stack with a mail catcher, since 2026-11-12; not in the CI runs): sent to
   the lawyer who started the draft only, without a copy, with a link of ids only and no case or draft title, no
   document line and no draft text in it (journey 38,
   [FU-27](follow-ups.md#fu-27-check-the-batch-draft-e-mail-in-a-mail-catcher));
@@ -1293,9 +1294,10 @@ to end against the real server:
   the CSV export (journeys 08, 24, 25).
 
 **Not yet done:** an independent penetration test, a dedicated multi-lens security review, a browser check of the
-server's own upload size limit (the backend tests cover it), the browser journeys on every pull request (they run
-weekly and by hand, [FU-24](follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), and evaluation runs
-against the real Claude API.
+server's own upload size limit (the backend tests cover it), the browser journeys in CI in browsers other than
+Chromium (they run in Chromium on every pull request that changes code since 2026-11-17, and weekly and by hand
+since 2026-11-05, [FU-24](follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci); Firefox and WebKit by hand
+only, Safari not at all), and evaluation runs against the real Claude API.
 
 ## Known gaps and residual risks
 

@@ -668,11 +668,19 @@ change firm-wide settings and users' languages for a while. Two runs from one ch
 failure or a timeout too). Without Tesseract the scan journeys 02 and 40 check the "Text recognition unavailable"
 branch, with it the recognised text, and where AI vision reads the scan its (simulated) text. Details, the data
 policy, the defaults the owner can change and how to write a journey:
-[frontend/e2e/README.md](../frontend/e2e/README.md#functional-journeys). In CI they run only weekly and by
-hand, in Chromium (the workflow *Browser journeys*, `.github/workflows/browser-journeys.yml`;
-[FU-24](follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), not on a pull request: run them before you
-merge a change to a screen, label, route or seed record that a journey uses, locally or in CI with `gh workflow run
-browser-journeys.yml --ref <branch>`.
+[frontend/e2e/README.md](../frontend/e2e/README.md#functional-journeys). In CI they run in Chromium in the
+workflow *Browser journeys* (`.github/workflows/browser-journeys.yml`): weekly and by hand since 2026-11-05
+([FU-24](follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), and on every pull request that changes code
+(outside `docs/` and top-level `*.md` files) since 2026-11-17, the owner's rule of 2026-11-17
+([USER_DECISIONS.md](design/indic/USER_DECISIONS.md)). The same rule applies to every change:
+
+- **A new feature** ships with unit tests (pytest for the backend, Vitest for the frontend) and a functional journey,
+  or a step in an existing one, that drives it in the browser. A feature without a screen of its own (a worker job,
+  an e-mail, a CLI testing aid) gets a journey step that checks its visible effect: an e-mail in the Mailpit catcher,
+  a page that shows the result, an audit entry.
+- **Every code change** runs the affected unit tests and the full functional journeys on a freshly seeded stack of
+  its own before its push; the pull request's CI then runs the journeys again. A branch without a pull request can
+  run them in CI with `gh workflow run browser-journeys.yml --ref <branch>`.
 
 ### 8.4 Screenshot baselines of key screens
 
@@ -682,7 +690,8 @@ the dashboard, the source drawer and the draft editor (`frontend/e2e/visual/key-
 `key-screens.spec.ts-snapshots/<name>-<platform>.png`; [Testing
 §6.2](testing.md#62-screenshot-baselines-of-key-screens-playwright-visual)). It has `default: false`, so `npm run
 e2e` does not run it; CI runs it in the workflow *Browser journeys* before the journeys, weekly and by hand (since
-2026-11-13, [FU-33](follow-ups.md#fu-33-linux-baselines-of-the-key-screens-and-a-ci-run)).
+2026-11-13, [FU-33](follow-ups.md#fu-33-linux-baselines-of-the-key-screens-and-a-ci-run)) and on every pull request
+that changes code (since 2026-11-17).
 
 ```bash
 cd frontend
@@ -977,15 +986,20 @@ make typecheck     # mypy --strict, tsc
 make test          # backend pytest (SQLite) + frontend Vitest
 make security      # bandit, pip-audit, npm audit
 make test-pg ARGS="-m postgres"   # if you touched models, migrations, queries or tenant scoping
-cd frontend && npm run e2e        # if you touched a screen, label, route or seed record a journey uses (§8.3)
+cd frontend && npm run e2e        # every code change, on a freshly seeded stack of its own (§8.3)
 cd frontend && npm run e2e:visual # on Windows, if you touched the look of a key screen (§8.4)
 ```
 
+Since 2026-11-17 (the owner's rule of 2026-11-17, [USER_DECISIONS.md](design/indic/USER_DECISIONS.md)) every new
+feature ships with unit tests (pytest, Vitest) and a functional journey, or a step in an existing one, that drives it
+in the browser, and every code change runs the affected unit tests and the full journeys before its push
+([§8.3](#83-functional-browser-journeys)).
+
 CI runs the same checks plus (on `main`) the full suite on PostgreSQL, image builds, the Tesseract language packs and
 the Devanagari OCR self-test in the api image, Trivy scans and a compose smoke test (see
-[Testing §10](testing.md#10-ci-pipeline)); it does not run the browser journeys of
-[§8.3](#83-functional-browser-journeys) or the screenshot baselines of [§8.4](#84-screenshot-baselines-of-key-screens),
-which the workflow *Browser journeys* runs weekly and by hand.
+[Testing §10](testing.md#10-ci-pipeline)). The browser journeys of [§8.3](#83-functional-browser-journeys) and the
+screenshot baselines of [§8.4](#84-screenshot-baselines-of-key-screens) run in the workflow *Browser journeys*: on
+every pull request that changes code (since 2026-11-17), weekly and by hand.
 Commit messages and PR descriptions should say which requirement or document
 the change relates to. A pull request opened on the GitHub website starts from the template
 [pull_request_template.md](pull_request_template.md): the title with its OB or FU ids, what changed, why, how it was
@@ -1007,10 +1021,15 @@ pull request created from the command line writes the same sections into its bod
     that reads those files the marker `@pytest.mark.docs`.
   - `Backend (full suite on PostgreSQL)` runs on pushes to `main` and on manual runs, not on pull requests.
   - The functional Playwright journeys have a workflow of their own, `.github/workflows/browser-journeys.yml`
-    (*Browser journeys*; the owner's choice of 2026-11-05): weekly on Monday on `main`, by hand on any branch, and
-    on a pull request that changes that file, in Chromium (the ten journeys of 2026-11-04 took about 5 minutes a
-    run; the 47 of 2026-11-05 took 15.4 minutes locally on the Docker stack on 2026-11-06, and a CI run 16
-    minutes, the tests 12 of them). Since 2026-11-13 it compares the five key screens of the `visual` project with
+    (*Browser journeys*), in Chromium: on every pull request that changes code (a change outside `docs/` and
+    top-level `*.md` files, the same rule as `Changes`; since 2026-11-17, the owner's rule of 2026-11-17 in
+    [USER_DECISIONS.md](design/indic/USER_DECISIONS.md)), weekly on Monday on `main` and by hand on any branch; not
+    on pushes to `main`, whose pull request ran them on the same code. A docs-only pull request does not run them.
+    From 2026-11-05 to 2026-11-17 they ran only weekly, by hand and on a pull request that changed that file (the
+    owner's choice of 2026-11-05). The ten journeys of 2026-11-04 took about 5 minutes a run; the 47 of 2026-11-05
+    took 15.4 minutes locally on the Docker stack on 2026-11-06, and a CI run 16 minutes, the tests 12 of them; a
+    run of the 50 journeys and the five key screens takes about 19 minutes, so each code pull request costs about
+    19 Actions minutes more. Since 2026-11-13 it compares the five key screens of the `visual` project with
     their Linux baselines before the journeys, and a run by hand can run the screens only or write new Linux
     baselines (the input `run`; §8.4,
     [FU-33](follow-ups.md#fu-33-linux-baselines-of-the-key-screens-and-a-ci-run)).
@@ -1090,5 +1109,5 @@ More operational symptoms are covered in [Operations](operations.md#12-troublesh
 
 | Item | Current state |
 |---|---|
-| Functional Playwright E2E tests on every change, and for the remaining workflows | Since 2026-11-04 functional journeys in `frontend/e2e/functional/` drive the workflows end to end, 47 of them since 2026-11-05 and 49 since 2026-11-12 ([§8.3](#83-functional-browser-journeys)), next to the screenshot specs `frontend/e2e/screenshots.spec.ts` and `screenshots-in.spec.ts` ([`frontend/e2e/README.md`](../frontend/e2e/README.md)). They run in CI only weekly and by hand, in Chromium ([FU-24](follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)), not on every pull request; Firefox and WebKit run by hand only; five key screens are compared with screenshot baselines by hand (since 2026-11-12) and in the same weekly CI run, with Linux baselines (since 2026-11-13, [§8.4](#84-screenshot-baselines-of-key-screens)); what they still leave out is in [testing.md §13](testing.md#13-gaps-and-next-steps) and follow-up FU-28 |
+| Functional Playwright E2E tests in other browsers, and for the remaining workflows | Since 2026-11-04 functional journeys in `frontend/e2e/functional/` drive the workflows end to end, 47 of them since 2026-11-05 and 49 since 2026-11-12 ([§8.3](#83-functional-browser-journeys)), next to the screenshot specs `frontend/e2e/screenshots.spec.ts` and `screenshots-in.spec.ts` ([`frontend/e2e/README.md`](../frontend/e2e/README.md)). They run in CI in Chromium, weekly and by hand since 2026-11-05 ([FU-24](follow-ups.md#fu-24-run-the-functional-playwright-suite-in-ci)) and on every pull request that changes code since 2026-11-17 (the owner's rule, [§14.1](#141-branches-pull-requests-and-merging)), about 19 Actions minutes a run; Firefox and WebKit run by hand only, Safari on macOS not at all; five key screens are compared with screenshot baselines by hand (since 2026-11-12) and in the same CI runs, with Linux baselines (since 2026-11-13, [§8.4](#84-screenshot-baselines-of-key-screens)); some workflows have no journey yet: what they still leave out is in [testing.md §13](testing.md#13-gaps-and-next-steps) and follow-up FU-28 |
 | E-mail delivery | Invitations are not e-mailed; the administrator copies the one-time link. Outgoing e-mail exists only for the AI budget alerts and the batch-draft e-mail (`backend/verdictum/services/mail.py`, off unless `VERDICTUM_SMTP_HOST` is set). The backend tests never use a real server: `backend/tests/test_budget_alerts.py` replaces `smtplib.SMTP` and `SMTP_SSL` with fakes (`install_fake_smtp`). For a look at the messages, point `VERDICTUM_SMTP_HOST` at a local catcher with `VERDICTUM_SMTP_SECURITY=none`: the `mailpit` service of the compose profile `mail` (a test stack only), whose API journey 38 reads with `E2E_MAIL_API` ([§8.3](#83-functional-browser-journeys)) |

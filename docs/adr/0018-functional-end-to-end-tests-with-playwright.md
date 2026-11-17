@@ -128,6 +128,9 @@ Constraints:
 
 ## Amendment (2026-11-05): weekly and by hand in CI
 
+(Changed on 2026-11-17: on every pull request that changes code, see the
+[amendment of 2026-11-17](#amendment-2026-11-17-on-every-code-pull-request).)
+
 The product owner chose "Weekly and by hand please"
 ([USER_DECISIONS.md](../design/indic/USER_DECISIONS.md#browser-journeys-in-ci-2026-11-05)). A workflow of its own,
 `.github/workflows/browser-journeys.yml` (*Browser journeys*), builds both images, starts the Docker Compose stack
@@ -221,6 +224,19 @@ so it must never be a shared or production stack. What the journeys still leave 
 §13](../testing.md#13-gaps-and-next-steps) and follow-up FU-28. The "Revisit when"
 item on the size of the suite applies now: parallel workers with one firm per worker, or a stack per worker, would
 shorten a run.
+
+## Amendment (2026-11-17): on every code pull request
+
+The product owner set a rule ("make it a rule that every feature added should have a test included along with
+playwright. every code change should trigger this test/playwright.",
+[USER_DECISIONS.md](../design/indic/USER_DECISIONS.md)): every new feature ships with unit tests and a functional
+journey, or a step of an existing one, that drives it in the browser, and every code change runs them.
+`.github/workflows/browser-journeys.yml` therefore runs on every pull request that changes code (`paths-ignore` of
+`docs/**` and top-level `*.md`, the rule of the `Changes` job of `ci.yml`), besides the weekly run on `main` and runs by
+hand; a push to `main` does not run it, the pull request ran it on the same code. A run takes about 19 minutes (the five
+key screens and the 52 tests of 50 journeys), so a code pull request costs about 19 GitHub Actions minutes more; the
+owner was told the cost before the change (pull request #79). The local run before a push stays: a pull request's run
+confirms it on a fresh Linux runner, it does not replace it.
 
 ## References
 
