@@ -1276,6 +1276,10 @@ export interface NewCase {
   description?: string | null;
   /** Default: the firm's default content language. */
   content_language?: ContentLanguage;
+  /** Court details (India profile only; FU-47's step of journey 51). */
+  cnr_number?: string | null;
+  court_name?: string | null;
+  judge_name?: string | null;
 }
 
 /**
