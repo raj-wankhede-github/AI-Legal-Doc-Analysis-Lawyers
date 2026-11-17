@@ -7,7 +7,7 @@
  * - a recorder of the Hindi and Marathi interface bundles a page downloads (the app loads them on first
  *   use: `ensureLanguageLoaded` in `src/i18n/index.ts`);
  * - Devanagari text checks;
- * - the page's horizontal overflow (phone width).
+ * - the page's horizontal overflow (phone width), and whether the cases list fits its card (OB-28).
  *
  * Nothing here signs in, changes data or prints a secret.
  */
@@ -281,4 +281,28 @@ export async function expectNoHorizontalScroll(page: Page, what: string): Promis
     const { overflow, culprits } = await horizontalOverflow(page);
     throw new Error(`${what} scrolls sideways by ${overflow} px at ${page.viewportSize()?.width ?? '?'} px: ${culprits.join('; ')}`);
   }
+}
+
+/**
+ * How far the cases list sticks out of its card in CSS pixels (0 or less: it fits): the table's width beyond that of
+ * the sideways scroll container around it (OB-28).
+ */
+export async function caseListOverflow(page: Page): Promise<number> {
+  const table = page.locator('table').filter({ has: page.getByTestId('case-row') }).first();
+  await expect(table).toBeVisible();
+  return table.evaluate((element) => {
+    for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+      const overflowX = getComputedStyle(parent).overflowX;
+      if (overflowX !== 'visible') return parent.scrollWidth - parent.clientWidth;
+    }
+    return element.getBoundingClientRect().right - document.documentElement.clientWidth;
+  });
+}
+
+/** Asserts that the cases list fits its card at the page's width, without a sideways scroll of the table (OB-28). */
+export async function expectCaseListFits(page: Page, what: string): Promise<void> {
+  const width = page.viewportSize()?.width ?? '?';
+  await expect
+    .poll(() => caseListOverflow(page), { message: `${what} is wider than its card at ${width} px`, timeout: 5_000 })
+    .toBeLessThanOrEqual(0);
 }

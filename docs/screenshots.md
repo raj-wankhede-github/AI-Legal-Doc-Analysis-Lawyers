@@ -60,6 +60,13 @@ images captured on 2026-11-17 (the English set, the Indian English set, the Hind
 the Hungarian set and the other Hindi and Marathi images, captured earlier, still show the initials wherever the header
 is in the picture (*DK* for Dr. Kovács Anna). The Hungarian set stays as published.
 
+**The case list's role column moved after the first captures.** Since 2026-11-17 the user's role in a case is a badge
+under the case's title in the case list instead of a column of its own, so that the list of an Indian firm fits its card
+([OB-28](open-bugs.md#ob-28-at-1440-px-the-case-list-of-an-indian-firm-runs-past-its-card)). The English set and the
+Indian English set (03 and 01 show the case list) were captured anew the same day from a freshly seeded Docker stack;
+the Hungarian 03 and the Hindi 01, captured earlier, still show the role column (*Saját szerepkör*, *मेरी भूमिका*). The
+Hungarian set stays as published, and the product owner chose not to capture the Hindi and Marathi images anew.
+
 **Only the interface is translated.** In the English and Hungarian sets the case content stays Hungarian,
 because it is the content of a Hungarian case (the Indian gallery has
 [its own note](#indian-demo-firm-india-legal-profile)). That includes:
@@ -165,8 +172,8 @@ header marks the offline demo provider, and the language dropdown next to it sho
 
 The case list, below the search across the documents of all the user's cases (FU-35): a search by title, number
 or client, a status filter (open, closed, archived, all) and filters by case type and procedural stage (FU-39). The
-columns are the case title, case number, client, case type, procedural stage, the user's own case role, document
-count and the last change; most of them sort.
+columns are the case title, with the user's own role in the case under it, case number, client, case type,
+procedural stage, document count and the last change; all but the document count sort.
 The first case shows *Not a member*: a firm administrator sees that the case exists and manages its team, but
 cannot open its content without joining it, and joining is audited.
 
@@ -511,14 +518,16 @@ for the price of the same goods (*DA/2026/0139*), a regular bail application (*D
 dispute over a defective car (*DA/2026/0121*). The case type and procedural stage columns show the India
 categories, for example *Cheque dishonour (NI Act s.138)* and *Pre-litigation / legal notice*, and the *Next
 hearing* column the next hearing of the two cases with a diary. The administrator is a member of all four cases,
-as owner or editor. Above the list is the search across the documents of all the user's cases. At this width the
-table runs past its card and cuts the last column ([OB-28](open-bugs.md#ob-28-at-1440-px-the-case-list-of-an-indian-firm-runs-past-its-card)).
+as owner or editor, shown under each title. Above the list is the search across the documents of all the user's
+cases. With the role under the title the table fits its card at this width
+([OB-28](open-bugs.md#ob-28-at-1440-px-the-case-list-of-an-indian-firm-runs-past-its-card)).
 
 ![Case list of the Indian demo firm with four open cases, their India case types and procedural stages, and the administrator's role in each](images/screenshots-in/en/01-cases-list.png)
 
-**Hindi interface** (`hi/01-cases-list.png`): the same list with Hindi navigation, column headings, roles
-(*स्वामी*, owner; *संपादक*, editor) and category labels (*चेक अनादरण (एनआई अधिनियम धारा 138)*, *दीवानी – धन वसूली*),
-and dates such as *22 अक्टू॰ 2026* with Latin digits. Case titles, case numbers and client names are case data
+**Hindi interface** (`hi/01-cases-list.png`, captured on 2026-10-28, before the search across cases, the filters, the
+*Next hearing* column and the move of the role under the title): the same list with Hindi navigation, column headings,
+roles (*स्वामी*, owner; *संपादक*, editor) and category labels (*चेक अनादरण (एनआई अधिनियम धारा 138)*, *दीवानी – धन
+वसूली*), and dates such as *22 अक्टू॰ 2026* with Latin digits. Case titles, case numbers and client names are case data
 and stay as entered. The note at the bottom of the navigation asks for review by an advocate (*अधिवक्ता*).
 
 ![The case list with the Hindi interface: Hindi navigation, headings, roles and category labels, English case titles](images/screenshots-in/hi/01-cases-list.png)
