@@ -536,13 +536,13 @@ And, in the same message:
 What that means:
 - **FU-47:** the manual *Check on eCourts* aid stays the only eCourts feature for now; FU-47 stays open for an
   automatic lookup, which needs the owner's go-ahead (a provider, its cost, case numbers sent to it).
-- **Personal calendars (FU-50):** each user's calendar holds the cases that user added, not every case they are a
-  member of: the *Calendar* page, *Add upcoming hearings to my calendar* (`.ics`) and the subscription link of FU-48.
-  Adding a hearing puts its case into the calendar of the user who added it; another lawyer of the same case adds the
-  case on its *Hearings* tab. The case's own pages (its *Hearings* tab, the next hearing in the cases list) still show
-  every member all its hearings. The agent's default, to be confirmed: the e-mail reminders follow the personal
-  calendar too (a member who has not added the case gets none). No independent security review was asked for; the
-  link's residual risk now covers only the cases its owner added.
+- **Personal calendars (FU-50):** each user's calendar holds the cases that user added, not every case they are a member
+  of: the *Calendar* page, *Add upcoming hearings to my calendar* (`.ics`) and the subscription link of FU-48. Adding a
+  hearing puts its case into the calendar of the user who added it; another lawyer of the same case adds the case on its
+  *Hearings* tab. The case's own pages (its *Hearings* tab, the next hearing in the cases list) still show every member
+  all its hearings. The agent's default, confirmed by the owner on 2026-11-17 (see below): the e-mail reminders follow
+  the personal calendar too (a member who has not added the case gets none). No independent security review was asked
+  for; the link's residual risk now covers only the cases its owner added.
 - **OB-27:** the Marathi e-mails use the formal आपण now; FU-9's native review still covers them.
 - **FU-49:** fixed in a pull request of its own (#72).
 - **`queue-hearing-reminders`** stays available in every deployment, like `expire-invitation`.
@@ -555,3 +555,35 @@ What that means:
 - **English screenshots and README:** the English screenshot sets (`docs/images/screenshots-en/` of the Hungarian demo
   firm and `docs/images/screenshots-in/en/` of the Indian one) are captured anew and the README updated; the Hungarian
   set stays locked. The demo video is a file on the owner's desktop, not part of the repository.
+
+## Answers after OB-27, FU-50 and FU-51 (2026-11-17)
+
+The agent's questions at the end of the work on OB-27, FU-49 to FU-51 and the English screenshots, and the product
+owner's answers, verbatim (the question first, the answer after the arrow):
+
+> "1. Reminders and personal calendars: a member who hasn't added a case to their calendar gets no reminders for it.
+> Is that right, or should every member of a case still get them? -> correct. they get no reminder."
+
+> "2. New cases: creating a case doesn't put it in your calendar; only adding a hearing does. OK? -> yes"
+
+> "3. Morning reminder: it is on by default for every firm and user, with the hour ranges above. Keep it on, or off
+> until someone switches it on? -> keep it on."
+
+> "4. OB-28: fix the case-list width now, or leave it for later? -> fix now."
+
+> "5. Older Hindi and Marathi screenshots: the rest of them (from 28 Oct) still show the old user-menu initials and
+> lighter colours. Should I recapture those too, or leave them, since you asked for English? -> no. dont recapture."
+
+The hour ranges of question 3 were those of the agent's report: the evening reminder between 14:00 and 22:00 (default
+18:00), the morning reminder between 05:00 and 11:00 (default 08:00).
+
+What that means:
+- **Reminders (FU-50):** the evening and morning e-mail reminders go only to the members who have the case in their
+  own calendar; a member who has not added it gets none.
+- **New cases:** creating a case does not put it into its creator's calendar; adding a hearing puts the case into the
+  calendar of the user who added the hearing.
+- **Morning reminder (FU-51):** on by default for every firm (`firms.hearing_morning_reminders`) and every user
+  (`users.hearing_reminders_morning`), with the hour ranges above.
+- **OB-28:** fixed at once (pull request #76): the user's role moved under each case's title in the case list.
+- **Hindi and Marathi screenshots:** the images of 2026-10-28 stay as they are, with the initials in the user menu's
+  avatar, the lighter colours and the case list's role column; only the English sets are captured anew.
