@@ -297,7 +297,7 @@ services:
   mailpit:
     <<: *hardening
     profiles: ["mail"]
-    image: axllent/mailpit:v1.32.0@sha256:0790692be935ea4420d085694f7985b1f692ca6a8771ab0e0bd8ba75ac180498
+    image: axllent/mailpit:v1.34.0@sha256:23a2ef85bc50853ab3093645d1d64679afd8887e89da5e48a88940c172591a4e
     # The image runs as root; Mailpit needs none (ports 1025 and 8025, writes only to its /tmp tmpfs).
     user: "65534:65534" # nobody
     restart: "no"
