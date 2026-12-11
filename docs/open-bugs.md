@@ -132,11 +132,11 @@ scan of the interface by hand (the Docker stack of `main` in Chrome) and fixed t
 #70). OB-27, found the same day in the work on FU-34 to FU-48, was fixed the next day (pull request
 #75). OB-28, found on 2026-11-17 in the capture of the English screenshots, was fixed the same day (pull request #76). OB-32, found on
 2026-12-11 in documenting the filing copy and the PDF export, was fixed the same day (pull request #86). OB-33,
-reported by the product owner on 2026-12-11, was fixed the same day (pull request #PR).
+reported by the product owner on 2026-12-11, was fixed the same day (pull request #88).
 
 ### OB-33: Marathi OCR reads the letter va as ba on photocopied scans
 
-- **Status:** Fixed (2026-12-11, pull request #PR) at the product owner's request of the same day ("व is treated as
+- **Status:** Fixed (2026-12-11, pull request #88) at the product owner's request of the same day ("व is treated as
   ब in marathi in most of the cases, can you fix it?", then "yes please build fix as its own PR.",
   [USER_DECISIONS](design/indic/USER_DECISIONS.md#marathi-ocr-va-read-as-ba-2026-12-11)). The fix: scanned Marathi
   pages are read a second time with the more accurate `tessdata_best` `mar` model, and that reading only decides ब
