@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 from sqlalchemy import select
 
-from tests.factories import login, make_firm, make_user
-from verdictum.models import AuditEvent, User
-from verdictum.services import advocate_profile
+from tests.factories import login, make_case, make_firm, make_user, run_jobs
+from tests.test_drafts_helpers import add_in_sample_documents
+from verdictum.db import set_tenant
+from verdictum.legal_content.in_drt_templates import VAKALATNAMA_APPLICANT
+from verdictum.models import AuditEvent, Draft, DraftVersion, Template, User
+from verdictum.services import advocate_profile, drafting
+from verdictum.services.legal_profiles import install_profile_defaults
 
 FULL = {
     "name": "Adv. A. B. Example",
@@ -116,3 +122,54 @@ def test_placeholder_mapping_falls_back_to_the_full_name_only_for_the_name(db):
     user.advocate_profile = {"name": "Adv. Asha Example", "phone": "   ", "email": 7}  # damaged row
     assert advocate_profile.placeholder_mapping(user) == {**EMPTY, "name": "Adv. Asha Example"}
     assert advocate_profile.placeholder_mapping(None) == EMPTY
+
+
+def _vakalatnama_text(db, app, user, firm, case) -> str:
+    """The whole text of a Vakil Patra drafted by ``user`` with the demo provider."""
+    template = db.scalar(
+        select(Template).where(Template.firm_id == firm.id, Template.name == VAKALATNAMA_APPLICANT["name"])
+    )
+    assert template is not None
+    draft = drafting.create_draft(
+        db, firm_id=firm.id, case=case, template=template, user_id=user.id, title=None, instructions=None
+    )
+    db.commit()
+    run_jobs(app, max_jobs=10)
+    db.expire_all()
+    stored = db.get(Draft, draft.id)
+    assert stored is not None and stored.generation_state == "idle", stored.generation_error_code
+    version = db.scalar(select(DraftVersion).where(DraftVersion.draft_id == draft.id))
+    assert version is not None
+    return "\n".join(p["text"] for s in version.content["sections"] for p in s["paragraphs"])
+
+
+def test_a_draft_prints_the_details_of_the_advocate_who_generated_it(db, app):
+    firm = make_firm(db, legal_profile="in", with_taxonomy=False)
+    admin = make_user(db, firm, role="admin")
+    with_details = make_user(db, firm, role="lawyer", full_name="First Lawyer")
+    without = make_user(db, firm, role="lawyer", full_name="Second Lawyer")
+    with_details.advocate_profile = {k: v for k, v in FULL.items() if k != "phone"}
+    set_tenant(db, firm.id)
+    install_profile_defaults(db, firm, actor=admin)
+    db.commit()
+    case = make_case(
+        db,
+        firm,
+        with_details,
+        case_type="sarfaesi",
+        court_name="DEBTS RECOVERY TRIBUNAL – I, SAMPLE CITY",
+        members={without: "editor"},
+        filing_date=date(2026, 3, 5),
+        content_language="en",
+    )
+    add_in_sample_documents(db, case, with_details)
+
+    text = _vakalatnama_text(db, app, with_details, firm, case)
+    assert "Adv. A. B. Example" in text
+    assert "Enrolment No.: MAH/0000/2020" in text
+    assert "First Lawyer" not in text  # the printed name wins over the account name
+
+    text = _vakalatnama_text(db, app, without, firm, case)
+    assert "Second Lawyer" in text  # no printed name: the account name
+    assert "[[MISSING: advocate's enrolment number]]" in text
+    assert "Adv. A. B. Example" not in text
