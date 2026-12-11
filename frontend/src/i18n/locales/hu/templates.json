@@ -108,6 +108,18 @@
     "case_opposing_party": "Az ellenérdekű fél neve",
     "today": "A generálás napja (pl. 2026. október 17.)",
     "firm_name": "Az iroda neve",
+    "case_court_name": "A bíróság neve (az ügy bírósági adatai)",
+    "case_court_case_number": "Bírósági ügyszám",
+    "case_cnr_number": "CNR-szám",
+    "case_judge_name": "A bíró neve",
+    "case_filing_date": "A benyújtás napja, a sablon nyelvén",
+    "case_opposing_advocate": "Az ellenérdekű fél jogi képviselője",
+    "advocate_name": "Az ügyvéd neve (ügyvédi profil)",
+    "advocate_designation": "Az ügyvéd titulusa (ügyvédi profil)",
+    "advocate_enrolment_no": "Az ügyvéd kamarai nyilvántartási száma (ügyvédi profil)",
+    "advocate_phone": "Az ügyvéd telefonszáma (ügyvédi profil)",
+    "advocate_email": "Az ügyvéd e-mail-címe (ügyvédi profil)",
+    "advocate_office_address": "Az ügyvédi iroda címe (ügyvédi profil)",
     "copy": "{{placeholder}} másolása"
   },
   "validation": {

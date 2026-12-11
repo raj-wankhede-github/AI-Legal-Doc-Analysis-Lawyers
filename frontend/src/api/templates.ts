@@ -39,6 +39,8 @@ export const TEMPLATE_IN_USE = 'template_in_use';
 /**
  * The only placeholders the backend replaces in fixed text (plain allow-listed string
  * replacement — no template engine). Anything else stays verbatim and is flagged for review.
+ * Mirrors `ALLOWED_PLACEHOLDERS` of `backend/verdictum/services/templates.py`: the case, the date and
+ * the firm; the court details of the case; the drafting advocate's profile (2026-12-11).
  */
 export const ALLOWED_PLACEHOLDERS = [
   'case.title',
@@ -47,6 +49,18 @@ export const ALLOWED_PLACEHOLDERS = [
   'case.opposing_party',
   'today',
   'firm.name',
+  'case.court_name',
+  'case.court_case_number',
+  'case.cnr_number',
+  'case.judge_name',
+  'case.filing_date',
+  'case.opposing_advocate',
+  'advocate.name',
+  'advocate.designation',
+  'advocate.enrolment_no',
+  'advocate.phone',
+  'advocate.email',
+  'advocate.office_address',
 ] as const;
 export type AllowedPlaceholder = (typeof ALLOWED_PLACEHOLDERS)[number];
 

@@ -1,7 +1,7 @@
 """Legal-profile installation on PostgreSQL with row-level security, as the application role.
 
 * ``create-admin --legal-profile in --install-defaults`` (critic A-M1): the CLI writes the firm and its first
-  admin, scopes the session to the new firm, and installs the India taxonomy and the nine starter templates
+  admin, scopes the session to the new firm, and installs the India taxonomy and the 25 starter templates
   into FORCE-RLS tables, connected as the unprivileged application role.
 * A profile switch and a concurrent ``install-defaults`` (critic A-S8): the firm row lock serialises them, so
   after both commits there are no duplicates and no error.
@@ -32,11 +32,15 @@ from verdictum import cli
 from verdictum.api.deps import AuthContext
 from verdictum.db import make_session_factory, set_tenant
 from verdictum.legal_content.in_taxonomy import IN_TAXONOMY
-from verdictum.legal_content.in_templates import IN_TEMPLATES
 from verdictum.models import AuditEvent, AuthSession, Firm, TaxonomyItem, Template, User
 from verdictum.schemas.admin import FirmSettingsUpdate
 from verdictum.services import admin as admin_service
-from verdictum.services.legal_profiles import InstalledDefaults, TenantNotSetError, install_profile_defaults
+from verdictum.services.legal_profiles import (
+    IN_PROFILE_TEMPLATES,
+    InstalledDefaults,
+    TenantNotSetError,
+    install_profile_defaults,
+)
 from verdictum.timeutils import utcnow
 
 pytestmark = pytest.mark.postgres
@@ -124,8 +128,8 @@ def test_cli_installs_india_defaults_as_the_app_role(profile_env: ProfileEnv) ->
     )
     assert _counts(profile_env, firm.id) == {
         "taxonomy": len(IN_TAXONOMY),
-        "templates": len(IN_TEMPLATES),
-        "distinct_templates": len(IN_TEMPLATES),
+        "templates": len(IN_PROFILE_TEMPLATES),
+        "distinct_templates": len(IN_PROFILE_TEMPLATES),
         "switches": 0,
         "installs": 1,
     }
@@ -225,8 +229,8 @@ def test_profile_switch_and_concurrent_install_serialise(profile_env: ProfileEnv
     assert outcome["installed"] == InstalledDefaults(taxonomy_keys=[], template_names=[])
     assert _counts(profile_env, firm.id) == {
         "taxonomy": len(IN_TAXONOMY),
-        "templates": len(IN_TEMPLATES),
-        "distinct_templates": len(IN_TEMPLATES),
+        "templates": len(IN_PROFILE_TEMPLATES),
+        "distinct_templates": len(IN_PROFILE_TEMPLATES),
         "switches": 1,
         "installs": 0,
     }

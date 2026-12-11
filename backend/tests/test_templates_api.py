@@ -510,9 +510,9 @@ def test_stored_hungarian_language_survives_a_profile_switch(world, admin_client
     back = admin_client.put(f"/api/templates/{template.id}", json={**payload, "language": "hu"})
     assert back.status_code == 422
     assert back.json()["error"]["details"]["fields"] == {"language": ["invalid_language"]}
-    # the switch installed the nine India starter templates next to the Hungarian ones
+    # the switch installed the 25 India starter templates (9 general, 16 DRT) next to the Hungarian ones
     starters = [t for t in admin_client.get("/api/templates").json() if t["is_starter"]]
-    assert len(starters) == 9 and {t["language"] for t in starters} == {"en", "hi", "mr"}
+    assert len(starters) == 25 and {t["language"] for t in starters} == {"en", "hi", "mr"}
 
 
 # --------------------------------------------------------------------------- permanent delete (FU-25)

@@ -107,11 +107,11 @@ def test_grounding_rule_asks_for_sources_markers_and_no_computed_figures() -> No
 
 # --------------------------------------------------------------------------- taxonomy (§4.1)
 def test_taxonomy_keys_are_unique_valid_slugs_of_known_kinds() -> None:
-    assert len(IN_TAXONOMY) == 24
+    assert len(IN_TAXONOMY) == 37  # 24 general items and 13 of the DRT pack (2026-12-11)
     pairs = [(item.kind, item.key) for item in IN_TAXONOMY]
     assert len(set(pairs)) == len(pairs)
     counts = {kind: sum(1 for item in IN_TAXONOMY if item.kind == kind) for kind in TAXONOMY_KINDS}
-    assert counts == {"case_type": 8, "procedural_stage": 9, "objective": 7}
+    assert counts == {"case_type": 10, "procedural_stage": 10, "objective": 17}
     for item in IN_TAXONOMY:
         assert TAXONOMY_KEY_RE.fullmatch(item.key), item.key
         assert taxonomy.KEY_RE.fullmatch(item.key), item.key  # what the admin API accepts

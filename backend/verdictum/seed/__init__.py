@@ -21,9 +21,10 @@ request schemas and audit events as the API:
 * the Indian demo firm **Deshpande & Associates, Advocates** (``deshpande-advocates``, legal profile ``in``,
   default document language English, AI vision OCR off, monthly AI budget USD 30.00) with an admin, an
   advocate and a clerk whose interface languages are English, Marathi and Hindi
-  (``…@deshpande-advocates.example``), one pending invitation, the India taxonomy and the nine starter
-  templates (:func:`verdictum.services.legal_profiles.install_profile_defaults`), three metadata-only cases
-  and the Indian sample case of ``samples/in/manifest.json`` (English, Hindi and Marathi documents, each
+  (``…@deshpande-advocates.example``), one pending invitation, the India taxonomy and the 25 starter
+  templates, nine general and sixteen for the Debts Recovery Tribunal
+  (:func:`verdictum.services.legal_profiles.install_profile_defaults`), three metadata-only cases and the
+  Indian sample case of ``samples/in/manifest.json`` (English, Hindi and Marathi documents, each
   uploaded with its document language). With the demo provider: the three analysis steps, four questions
   (one in Marathi; the answers are in the case language, English), the s.138 complaint in English (an AI
   revision and a manual edit, versions 1-3) and in Marathi (version 1). ``--only hu`` / ``--only in`` seeds

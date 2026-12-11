@@ -16,7 +16,6 @@ from tests.factories import DEFAULT_PASSWORD, login, make_firm, make_invitation,
 from verdictum import cli, jobs, timeutils, worker
 from verdictum.errors import AppError
 from verdictum.legal_content.in_taxonomy import IN_TAXONOMY
-from verdictum.legal_content.in_templates import IN_TEMPLATES
 from verdictum.models import (
     AuditEvent,
     AuthSession,
@@ -28,6 +27,7 @@ from verdictum.models import (
     Template,
     User,
 )
+from verdictum.services.legal_profiles import IN_PROFILE_TEMPLATES
 from verdictum.services.template_library import DEFAULT_TEMPLATES
 
 ADMIN_PASSWORD = "Iroda-Alapito-Jelszo-2026"
@@ -134,9 +134,9 @@ def test_create_admin_with_the_india_profile_installs_its_defaults(settings, app
         "en",
         False,
     )
-    assert _count(db, TaxonomyItem, firm) == len(IN_TAXONOMY) == 24
+    assert _count(db, TaxonomyItem, firm) == len(IN_TAXONOMY) == 37
     templates = db.scalars(select(Template).where(Template.firm_id == firm.id)).all()
-    assert sorted(t.name for t in templates) == sorted(t["name"] for t in IN_TEMPLATES)
+    assert sorted(t.name for t in templates) == sorted(t["name"] for t in IN_PROFILE_TEMPLATES)
     assert all(t.is_starter and t.created_by_id is None for t in templates)
     marathi = next(t for t in templates if t.language == "mr" and t.objective == "legal_notice")
     assert marathi.name == "कायदेशीर नोटीस – धनादेश अनादर (एनआय कायदा कलम 138) – मराठी"
@@ -145,7 +145,7 @@ def test_create_admin_with_the_india_profile_installs_its_defaults(settings, app
     assert (event.actor_user_id, event.firm_id, event.target_id) == (None, firm.id, str(firm.id))
     assert event.details is not None
     assert (event.details["via"], event.details["legal_profile"]) == ("cli", "in")
-    assert len(event.details["taxonomy_keys"]) == 24 and len(event.details["template_names"]) == 9
+    assert len(event.details["taxonomy_keys"]) == 37 and len(event.details["template_names"]) == 25
 
     me = login(client, "admin@deshmukh-associates.example.in", ADMIN_PASSWORD)["user"]
     assert (me["firm"]["legal_profile"], me["firm"]["document_languages"]) == ("in", ["en", "hi", "mr"])
@@ -180,7 +180,7 @@ def test_existing_firm_keeps_its_profile(settings, app, db):
     assert _run_cli(settings, *third, "--use-existing-firm", "--legal-profile", "in")[0] == 0
     firm = db.scalars(select(Firm).where(Firm.slug == "deshmukh-associates")).one()
     assert firm.legal_profile == "in"
-    assert _count(db, Template, firm) == 9
+    assert _count(db, Template, firm) == 25  # 9 general and 16 DRT starters
     assert (
         len(db.scalars(select(AuditEvent).where(AuditEvent.action == "firm.defaults_installed")).all()) == 1
     )

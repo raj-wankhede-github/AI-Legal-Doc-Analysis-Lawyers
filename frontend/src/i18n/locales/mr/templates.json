@@ -108,6 +108,18 @@
     "case_opposing_party": "विरुद्ध पक्ष",
     "today": "निर्मितीची तारीख, नमुन्याच्या भाषेत (उदा. 17 ऑक्टोबर 2026)",
     "firm_name": "फर्मचे नाव",
+    "case_court_name": "न्यायालयाचे नाव (प्रकरणाचा न्यायालय तपशील)",
+    "case_court_case_number": "न्यायालयीन प्रकरण क्रमांक",
+    "case_cnr_number": "सीएनआर क्रमांक",
+    "case_judge_name": "न्यायाधीशांचे नाव",
+    "case_filing_date": "दाखल केल्याचा दिनांक, नमुन्याच्या भाषेत",
+    "case_opposing_advocate": "विरुद्ध पक्षाचे वकील",
+    "advocate_name": "वकिलांचे नाव (वकील प्रोफाइल)",
+    "advocate_designation": "वकिलांचे पदनाम (वकील प्रोफाइल)",
+    "advocate_enrolment_no": "वकिलांचा सनद क्रमांक (वकील प्रोफाइल)",
+    "advocate_phone": "वकिलांचा फोन क्रमांक (वकील प्रोफाइल)",
+    "advocate_email": "वकिलांचा ई-मेल पत्ता (वकील प्रोफाइल)",
+    "advocate_office_address": "वकिलांच्या कार्यालयाचा पत्ता (वकील प्रोफाइल)",
     "copy": "{{placeholder}} कॉपी करा"
   },
   "validation": {

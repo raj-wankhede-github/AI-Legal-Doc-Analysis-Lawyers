@@ -39,7 +39,6 @@ from verdictum.ai.schemas.drafting import has_missing_marker
 from verdictum.config import Settings, override_settings
 from verdictum.legal_content.hu_taxonomy import HU_TAXONOMY
 from verdictum.legal_content.in_taxonomy import IN_TAXONOMY
-from verdictum.legal_content.in_templates import IN_TEMPLATES
 from verdictum.models import (
     AIUsage,
     AnalysisRun,
@@ -63,6 +62,7 @@ from verdictum.models import (
 from verdictum.schemas.drafts import DraftVersionCreate
 from verdictum.seed import cli as seed_cli
 from verdictum.seed import seeder as seed_seeder
+from verdictum.services.legal_profiles import IN_PROFILE_TEMPLATES
 from verdictum.services.template_library import DEFAULT_TEMPLATES, REQUIRED_TAXONOMY
 from verdictum.timeutils import utcnow
 
@@ -516,7 +516,7 @@ def test_skip_ai_seeds_base_data_only_and_a_second_run_changes_nothing(
     india = (IN_SAMPLES / "manifest.json").exists()
     assert counts["firms"] == 2 + india and counts["users"] == 5 + 3 * india
     assert counts["cases"] == 6 + 4 * india
-    assert counts["templates"] == 2 * len(DEFAULT_TEMPLATES) + india * len(IN_TEMPLATES)
+    assert counts["templates"] == 2 * len(DEFAULT_TEMPLATES) + india * len(IN_PROFILE_TEMPLATES)
     assert counts["taxonomy_items"] == 2 * len(seed.TAXONOMY) + india * len(IN_TAXONOMY)
     assert counts["documents"] == 5 + 5 * india
     assert set(db.scalars(select(Document.status))) == {"ready"}
@@ -876,13 +876,13 @@ def test_the_indian_demo_firm_contract(app: FastAPI, db: Session, settings: Sett
         None,
     )
 
-    # the India taxonomy and the nine starter templates, installed with the profile defaults
+    # the India taxonomy and the 25 starter templates (9 general, 16 DRT), installed with the profile defaults
     items = db.scalars(select(TaxonomyItem).where(TaxonomyItem.firm_id == firm.id)).all()
     assert {(i.kind, i.key) for i in items} == {(s.kind, s.key) for s in IN_TAXONOMY}
     cheque = next(i for i in items if i.key == "cheque_dishonour")
     assert cheque.label_hi and cheque.label_mr and cheque.label_hu == cheque.label_en
     templates = db.scalars(select(Template).where(Template.firm_id == firm.id)).all()
-    assert {t.name for t in templates} == {spec["name"] for spec in IN_TEMPLATES}
+    assert {t.name for t in templates} == {spec["name"] for spec in IN_PROFILE_TEMPLATES}
     assert all(t.is_starter and t.is_active for t in templates)
     installed = db.scalars(
         select(AuditEvent).where(

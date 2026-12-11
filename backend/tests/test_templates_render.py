@@ -37,6 +37,19 @@ VALUES: dict[str, str | None] = {
     "case.opposing_party": "Lakóház Beruházó Zrt.",
     "today": "2026. október 17.",
     "firm.name": "Kovács & Társai Ügyvédi Iroda",
+    # the court details of the case and the drafting advocate's profile (2026-12-11, India DRT templates)
+    "case.court_name": "Fővárosi Törvényszék",
+    "case.court_case_number": "12.P.20.123/2026",
+    "case.cnr_number": "MHPU010012342026",
+    "case.judge_name": "Dr. Bíró Béla",
+    "case.filing_date": "2026. március 5.",
+    "case.opposing_advocate": "Dr. Ellenfél Ede",
+    "advocate.name": "Dr. Kovács Anna",
+    "advocate.designation": "ügyvéd",
+    "advocate.enrolment_no": "36061234",
+    "advocate.phone": "+36 1 234 5678",
+    "advocate.email": "kovacs@example.invalid",
+    "advocate.office_address": "1055 Budapest, Példa utca 1.",
 }
 
 
@@ -53,6 +66,21 @@ def test_allowlisted_placeholders_are_replaced():
     assert rendered.unknown_placeholders == ()
     assert rendered.missing_values == ()
     assert set(ALLOWED_PLACEHOLDERS) == set(VALUES)
+
+
+def test_court_and_advocate_placeholders_are_replaced():
+    text = (
+        "{{case.court_name}} | {{case.court_case_number}} | {{case.cnr_number}} | {{case.judge_name}} | "
+        "{{case.filing_date}} | {{case.opposing_advocate}}\n{{advocate.name}} | {{advocate.designation}} | "
+        "{{advocate.enrolment_no}} | {{advocate.phone}} | {{advocate.email}} | {{ advocate.office_address }}"
+    )
+    rendered = render_fixed_text(text, VALUES)
+    assert rendered.text == (
+        "Fővárosi Törvényszék | 12.P.20.123/2026 | MHPU010012342026 | Dr. Bíró Béla | 2026. március 5. | "
+        "Dr. Ellenfél Ede\nDr. Kovács Anna | ügyvéd | 36061234 | +36 1 234 5678 | kovacs@example.invalid | "
+        "1055 Budapest, Példa utca 1."
+    )
+    assert rendered.unknown_placeholders == () and rendered.missing_values == ()
 
 
 @pytest.mark.parametrize(
@@ -265,6 +293,19 @@ def test_placeholder_values_from_case_and_firm(db, frozen_time):
         "case.opposing_party": "Ellenfél Kft.",
         "today": "2026. március 2.",
         "firm.name": "Teszt & Társa Iroda",
+        # not set on the case, and no advocate profile passed
+        "case.court_name": None,
+        "case.court_case_number": None,
+        "case.cnr_number": None,
+        "case.judge_name": None,
+        "case.filing_date": None,
+        "case.opposing_advocate": None,
+        "advocate.name": None,
+        "advocate.designation": None,
+        "advocate.enrolment_no": None,
+        "advocate.phone": None,
+        "advocate.email": None,
+        "advocate.office_address": None,
     }
     assert placeholder_values(case, firm, language="hu") == values
 
