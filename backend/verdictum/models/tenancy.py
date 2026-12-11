@@ -131,6 +131,10 @@ class User(Base):
     calendar_feed_token_hash: Mapped[str | None] = mapped_column(String(64), unique=True, default=None)
     calendar_feed_created_at: Mapped[datetime | None] = mapped_column(default=None)
     calendar_feed_used_at: Mapped[datetime | None] = mapped_column(default=None)
+    # The advocate's own details printed by the court-paper templates (``{{advocate.…}}`` placeholders;
+    # services/advocate_profile.py, migration 0012): name, designation, enrolment number, phone, e-mail and
+    # office address. NULL until the user fills them in on *Account*.
+    advocate_profile: Mapped[dict[str, Any] | None] = mapped_column(JSONType, default=None)
     created_at: Mapped[datetime] = mapped_column(default=utcnow_default)
 
     firm: Mapped[Firm] = relationship(lazy="select")

@@ -72,6 +72,7 @@ from verdictum.errors import (
 )
 from verdictum.languages import profile_spec
 from verdictum.models import AuthSession, Firm, User
+from verdictum.schemas.advocate_profile import AdvocateProfile, AdvocateProfileIn
 from verdictum.schemas.auth import (
     AccountFirm,
     BrowserAccount,
@@ -129,7 +130,7 @@ from verdictum.security.sessions import (
     set_csrf_cookie,
     set_session_cookies,
 )
-from verdictum.services import audit, hearing_feed, hearing_reminders, usage
+from verdictum.services import advocate_profile, audit, hearing_feed, hearing_reminders, usage
 from verdictum.timeutils import utcnow
 
 router = APIRouter(tags=["auth"])
@@ -727,6 +728,37 @@ def update_me(
         )
         db.commit()
     return build_me(db, auth.user, auth.firm, auth.session)
+
+
+@router.get("/me/advocate-profile", response_model=AdvocateProfile)
+def get_advocate_profile(auth: AuthContext = Depends(get_auth)) -> AdvocateProfile:
+    """The signed-in user's own advocate details for court papers (``{{advocate.…}}`` placeholders)."""
+    return AdvocateProfile(**advocate_profile.profile_of(auth.user))
+
+
+@router.put("/me/advocate-profile", response_model=AdvocateProfile)
+def put_advocate_profile(
+    body: AdvocateProfileIn,
+    request: Request,
+    auth: AuthContext = Depends(get_auth),
+    db: Session = Depends(get_db),
+) -> AdvocateProfile:
+    """Replace the signed-in user's advocate details (audited ``user.updated`` with the changed field names,
+    never their values)."""
+    changed = advocate_profile.update_profile(auth.user, body.model_dump())
+    if changed:
+        audit.record(
+            db,
+            action="user.updated",
+            actor=auth.user,
+            firm_id=auth.firm_id,
+            target_type="user",
+            target_id=auth.user.id,
+            request=request,
+            details={"fields": [f"advocate_profile.{name}" for name in changed], "self_service": True},
+        )
+        db.commit()
+    return AdvocateProfile(**advocate_profile.profile_of(auth.user))
 
 
 @router.post("/password", status_code=204, response_class=Response)

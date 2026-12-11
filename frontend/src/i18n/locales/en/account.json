@@ -35,6 +35,24 @@
     "saved_morning_on": "Morning reminders are switched on.",
     "saved_morning_off": "Morning reminders are switched off."
   },
+  "advocate_profile": {
+    "title": "Your details for court papers",
+    "intro": "The court-paper templates (Vakil Patra, praecipe, service affidavit, docket …) print these details of the advocate who generates the draft.",
+    "loading": "Loading your details",
+    "name": "Name as printed",
+    "name_placeholder": "ADV. A. B. SURNAME",
+    "designation": "Designation",
+    "designation_placeholder": "Advocate, High Court",
+    "enrolment_no": "Bar Council enrolment number",
+    "enrolment_no_placeholder": "MAH/1234/2020",
+    "phone": "Mobile number(s)",
+    "email": "E-mail for court papers",
+    "office_address": "Office address",
+    "hint": "A field you leave empty is marked as missing information in new drafts. Changes apply to drafts generated after saving.",
+    "too_long": "This is too long.",
+    "save": "Save details",
+    "saved": "Your details for court papers were saved."
+  },
   "password": {
     "title": "Change password",
     "intro": "After changing your password you are signed out on every other device; this device stays signed in.",

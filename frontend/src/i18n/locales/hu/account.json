@@ -35,6 +35,24 @@
     "saved_morning_on": "A reggeli emlékeztetők bekapcsolva.",
     "saved_morning_off": "A reggeli emlékeztetők kikapcsolva."
   },
+  "advocate_profile": {
+    "title": "Adatai a bírósági iratokhoz",
+    "intro": "A bírósági iratsablonok (meghatalmazás, sürgetés, kézbesítési nyilatkozat, iratborító …) a tervezetet készítő ügyvéd itt megadott adatait nyomtatják.",
+    "loading": "Adatok betöltése",
+    "name": "Név a nyomtatványon",
+    "name_placeholder": "ADV. A. B. SURNAME",
+    "designation": "Megnevezés",
+    "designation_placeholder": "Advocate, High Court",
+    "enrolment_no": "Ügyvédi kamarai nyilvántartási szám",
+    "enrolment_no_placeholder": "MAH/1234/2020",
+    "phone": "Mobilszám(ok)",
+    "email": "E-mail-cím a bírósági iratokhoz",
+    "office_address": "Irodacím",
+    "hint": "Az üresen hagyott mező az új tervezetekben hiányzó adatként jelenik meg. A változás a mentés után készülő tervezetekre vonatkozik.",
+    "too_long": "Túl hosszú.",
+    "save": "Adatok mentése",
+    "saved": "A bírósági iratokhoz használt adatai elmentve."
+  },
   "password": {
     "title": "Jelszó módosítása",
     "intro": "A jelszó módosítása után a többi eszközön kijelentkeztetjük, ez az eszköz bejelentkezve marad.",

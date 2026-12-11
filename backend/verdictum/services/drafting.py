@@ -133,8 +133,10 @@ from verdictum.models import (
     Firm,
     Job,
     Template,
+    User,
 )
 from verdictum.schemas.drafts import DraftVersionCreate
+from verdictum.services import advocate_profile
 from verdictum.services.analysis import taxonomy_label
 from verdictum.services.templates import (
     missing_value_label,
@@ -1619,7 +1621,9 @@ def run_generation(db: Session, job: Job) -> None:
     partial = _load_partial(run, fingerprint={"template_version": run.template.version})
     done_sections: dict[str, Any] = partial["sections"]
     taken = paragraph_ids(done_sections.values())
-    values = placeholder_values(run.case, run.firm, language=run.fixed_language)
+    # ``{{advocate.…}}``: the details of the user who asked for the draft (services/advocate_profile.py).
+    advocate = advocate_profile.placeholder_mapping(db.get(User, run.user_id))
+    values = placeholder_values(run.case, run.firm, language=run.fixed_language, advocate=advocate)
     template_name, template_purpose = _template_meta(run)
     analysis = analysis_context(db, run.case)
     prompt = load_prompt(run.prompt_id("draft_section"))

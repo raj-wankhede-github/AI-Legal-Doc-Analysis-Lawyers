@@ -351,6 +351,8 @@ Router: `backend/verdictum/api/auth.py` · Schemas: `backend/verdictum/schemas/a
 | POST | `/api/auth/accounts/switch` | Public (the browser's session cookies) | while signed in | — | 200 |
 | GET | `/api/auth/me` | Session (pending ok) | — | — | 200 |
 | PATCH | `/api/auth/me` | Full | yes | — | 200 |
+| GET | `/api/auth/me/advocate-profile` | Full | — | — | 200 |
+| PUT | `/api/auth/me/advocate-profile` | Full | yes | — | 200 |
 | POST | `/api/auth/password` | Full | yes | `password:user` | 204 |
 | POST | `/api/auth/mfa/setup` | Session (enrolment ok) | yes | `mfa-setup:user` | 200 |
 | POST | `/api/auth/mfa/enable` | Session (enrolment ok) | yes | `mfa:user` | 200 |
@@ -463,6 +465,25 @@ Router: `backend/verdictum/api/auth.py` · Schemas: `backend/verdictum/schemas/a
 - **Body:** `{full_name?, locale?: "hu" | "en" | "hi" | "mr", hearing_reminders?: boolean, hearing_reminders_morning?: boolean}`. `hearing_reminders` switches the user's own reminder e-mail of the evening before a hearing off (`false`) or on again (`true`), `hearing_reminders_morning` (since 2026-11-16, [FU-51](follow-ups.md#fu-51-a-reminder-on-the-morning-of-a-hearing-and-reminder-times-per-firm)) the one on the morning of the day; the worker queues no reminder for a user who switched it off and sends none that was queued before ([2.5.1](#251-hearing-diary-and-calendar-india-profile)).
 - **Errors:** `422 validation_error`; `fields.hearing_reminders` or `fields.hearing_reminders_morning: ["not_available"]` in a firm without a hearing diary (Hungary), and then nothing of the request is saved.
 - **Audit:** `user.updated` (`{fields, self_service: true}`; `fields` names `full_name`, `locale`, `hearing_reminders` or `hearing_reminders_morning`).
+
+**`GET /api/auth/me/advocate-profile`** and **`PUT /api/auth/me/advocate-profile`** (since 2026-12-11)
+
+- **What it is:** the signed-in user's own details for court papers, printed by the `{{advocate.…}}` placeholders of
+  fixed template text ([2.9](#29-templates)): the court-paper starter templates of the India profile
+  (Vakil Patra, praecipe, service affidavit, undertaking, memorandum of address, docket …) print the details of the
+  user who generates the draft. Stored in `users.advocate_profile` (migration `0012`). The SPA shows the form on
+  *Account security* in India-profile firms only; the endpoints answer in every firm.
+- **Returns:** `AdvocateProfile` = `{name, designation, enrolment_no, phone, email, office_address}`, each a string or
+  `null` (not set).
+- **`PUT` body:** the same six fields, all optional; a field left out, `null` or blank after trimming is cleared, so
+  the body replaces the whole profile. Single-line fields (`name` ≤ 200 characters, `designation` ≤ 120,
+  `enrolment_no` ≤ 60, `phone` ≤ 120, `email` ≤ 254) refuse line breaks; `office_address` (≤ 600) keeps them.
+  Control characters are removed and the values trimmed, as in every other text field. Unknown fields are refused.
+- **In a draft:** `{{advocate.name}}` falls back to the user's `full_name`; every other empty field becomes a
+  `[[MISSING: …]]` marker. A change applies to drafts generated after it; existing drafts keep their text.
+- **Errors:** `422 validation_error`.
+- **Audit:** `user.updated` (`{fields, self_service: true}`, only when something changed; `fields` names the changed
+  fields as `advocate_profile.<field>`, never their values).
 
 **`POST /api/auth/password`**
 
