@@ -59,6 +59,8 @@
   "network_error": "Nem sikerült kapcsolódni a szerverhez. Ellenőrizze az internetkapcsolatot.",
   "timeout": "A szerver nem válaszolt időben. Próbálja újra.",
   "service_unavailable": "A szolgáltatás átmenetileg nem érhető el. Próbálja újra később.",
+  "pdf_unavailable": "A PDF-exportálás ezen a szerveren nem érhető el. Exportálja inkább Word-dokumentumként.",
+  "pdf_failed": "A PDF nem készült el. Próbálja újra, vagy exportálja Word-dokumentumként.",
   "internal_error": "Váratlan szerverhiba történt. Ha a hiba ismétlődik, adja meg a rendszergazdának a hivatkozási azonosítót.",
   "invalid_mfa_code": "Érvénytelen vagy lejárt hitelesítési kód. Próbálja újra.",
   "invalid_current_password": "A jelenlegi jelszó nem megfelelő.",

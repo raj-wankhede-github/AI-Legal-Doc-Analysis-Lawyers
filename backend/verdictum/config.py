@@ -172,6 +172,16 @@ class Settings(BaseSettings):
     hearing_reminder_hour: int = Field(default=18, ge=0, le=23)
     hearing_morning_reminder_hour: int = Field(default=8, ge=0, le=23)
 
+    # PDF export of drafts (services/pdf_export.py): LibreOffice (headless) converts the Word export to PDF.
+    # The program: empty = find soffice (soffice.com on Windows) on PATH, then the default install
+    # (C:\Program Files\LibreOffice\program\soffice.com on Windows, /usr/bin/soffice on Linux). Without it
+    # PDF export is unavailable (503 pdf_unavailable; /api/meta reports pdf_export: false). A conversion that
+    # takes longer than pdf_timeout_seconds is stopped; at most pdf_max_concurrent conversions run at once per
+    # API process, and a request that waits longer than the timeout for its turn fails (503 pdf_failed).
+    libreoffice_path: str = ""
+    pdf_timeout_seconds: int = Field(default=60, ge=5, le=600)
+    pdf_max_concurrent: int = Field(default=2, ge=1, le=16)
+
     worker_embedded: bool = False
     worker_poll_seconds: float = Field(default=2.0, gt=0, le=300)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
@@ -234,9 +244,9 @@ class Settings(BaseSettings):
         decode_key(value.get_secret_value())  # raises ValueError on garbage
         return value
 
-    @field_validator("smtp_host", "smtp_username", "smtp_from")
+    @field_validator("smtp_host", "smtp_username", "smtp_from", "libreoffice_path")
     @classmethod
-    def _strip_smtp_text(cls, value: str) -> str:
+    def _strip_text(cls, value: str) -> str:
         return value.strip()
 
     @field_validator("smtp_host")

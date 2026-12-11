@@ -110,7 +110,17 @@ def test_meta_in_demo_mode(client, db):
         "ocr_vision_fallback": False,
         "usd_inr_rate": 95.95,
         "email_enabled": False,
+        "pdf_export": False,
     }
+
+
+def test_meta_says_whether_pdf_export_is_available(make_settings, tmp_path):
+    """The draft editor disables its PDF items where no LibreOffice is installed."""
+    program = tmp_path / "LibreOffice" / "soffice"
+    program.parent.mkdir()
+    program.write_bytes(b"")
+    assert _meta(make_settings, libreoffice_path=str(program))["pdf_export"] is True
+    assert _meta(make_settings)["pdf_export"] is False  # tests point at a program that does not exist
 
 
 def test_meta_says_whether_email_is_on(make_settings):

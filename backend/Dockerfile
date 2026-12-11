@@ -8,7 +8,8 @@
 #   migrate              alembic upgrade head                (needs VERDICTUM_MIGRATION_DATABASE_URL)
 #
 # Build stage: resolves and installs wheels only (no compilers, no sdist build scripts).
-# Runtime stage: Python + Tesseract (hun, eng, hin, mar) + the virtualenv + application source; runs as uid 10001.
+# Runtime stage: Python + Tesseract (hun, eng, hin, mar) + LibreOffice Writer (PDF export) + the virtualenv +
+# application source; runs as uid 10001.
 
 ARG PYTHON_IMAGE=python:3.12-slim-bookworm
 
@@ -57,6 +58,27 @@ RUN apt-get update \
             tesseract-ocr tesseract-ocr-hun tesseract-ocr-eng tesseract-ocr-mar \
  && apt-get clean \
  && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*
+# PDF export of drafts (verdictum/services/pdf_export.py): LibreOffice Writer without a GUI converts the Word
+# export, with fonts metric-compatible with those of the Word files (Liberation Serif for Times New Roman, Carlito
+# and Caladea for Calibri and Cambria) and Noto Sans/Serif Devanagari for the complex-script font Nirmala UI;
+# fontconfig/60-verdictum-fonts.conf maps the names. Of fonts-noto-core only the Devanagari files are installed
+# (dpkg path filter). The build fails when soffice is missing or a font name does not map.
+COPY fontconfig/60-verdictum-fonts.conf /etc/fonts/conf.d/60-verdictum-fonts.conf
+RUN printf '%s\n' \
+            'path-exclude=/usr/share/fonts/truetype/noto/*' \
+            'path-include=/usr/share/fonts/truetype/noto/NotoSansDevanagari*' \
+            'path-include=/usr/share/fonts/truetype/noto/NotoSerifDevanagari*' \
+            > /etc/dpkg/dpkg.cfg.d/verdictum-noto-devanagari \
+ && apt-get update \
+ && apt-get install --yes --no-install-recommends \
+            libreoffice-writer-nogui fontconfig fonts-liberation2 fonts-crosextra-carlito \
+            fonts-crosextra-caladea fonts-noto-core \
+ && apt-get clean \
+ && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/* \
+ && fc-cache -f \
+ && test -x /usr/bin/soffice \
+ && fc-match 'Times New Roman' | grep -q '"Liberation Serif"' \
+ && fc-match 'Nirmala UI' | grep -q '"Noto Sans Devanagari"'
 # hin is the tessdata_best script/Devanagari model under the name hin (OB-1: the hin models misread Latin digits),
 # downloaded at build time from a pinned commit and checked by SHA-256 twice (ADD --checksum, then sha256sum -c);
 # nothing is downloaded at runtime. It goes into the tessdata directory apt created: directories that ADD creates

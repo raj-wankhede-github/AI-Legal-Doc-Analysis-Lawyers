@@ -10,7 +10,10 @@
  *   (409 `version_conflict` when the base is no longer current)
  * - `PATCH  /api/drafts/{id}` `{title?, status?}` (editor; `final` / reopening a final draft: owner)
  * - `DELETE /api/drafts/{id}` (owner) → 204
- * - `GET    /api/drafts/{id}/versions/{n}/export.docx` (editor) → DOCX attachment (audited)
+ * - `GET    /api/drafts/{id}/versions/{n}/export.docx[?mode=filing]` (editor) → DOCX attachment (audited);
+ *   `mode=review` (default) the review copy, `mode=filing` the clean court copy
+ * - `GET    /api/drafts/{id}/versions/{n}/export.pdf[?mode=filing]` (editor) → the same as PDF (503
+ *   `pdf_unavailable` without LibreOffice, see `Meta.pdf_export`; 503 `pdf_failed`)
  *
  * Every response goes through `features/drafts/normalize.ts`: AI output is untrusted, so enum
  * values are checked against allow-lists (they become i18n keys, colours and flags) and
@@ -51,6 +54,9 @@ export type GenerationState = 'idle' | 'running' | 'failed';
 /** `batch`: the pending generation runs through the Message Batches API (half price, up to 24 hours). */
 export type GenerationMode = 'standard' | 'batch';
 export type VersionSource = 'ai_generate' | 'ai_revise' | 'manual_edit';
+/** Export file format and copy: the review copy (notice, comments, sources) or the clean filing copy. */
+export type ExportFormat = 'docx' | 'pdf';
+export type ExportMode = 'review' | 'filing';
 
 export interface GenerationProgress {
   done: number;
@@ -236,6 +242,21 @@ export const draftsApi = {
   /** Downloads the Word export (server file name, or `fallbackName`). */
   exportDocx: (draftId: Id, versionNo: number, fallbackName: string): Promise<void> =>
     downloadAndSave(draftsApi.exportPath(draftId, versionNo), fallbackName),
+  /** Path of an export in `format` (the review copy in Word is {@link exportPath}; `mode` is a query parameter). */
+  exportFilePath: (draftId: Id, versionNo: number, format: ExportFormat): string =>
+    format === 'pdf'
+      ? apiPath`/api/drafts/${draftId}/versions/${versionNo}/export.pdf`
+      : draftsApi.exportPath(draftId, versionNo),
+  /**
+   * Downloads an export in `format` and `mode` (server file name, or `fallbackName`); the review copy is
+   * requested without `mode`, as the Word export always was.
+   */
+  exportFile: (draftId: Id, versionNo: number, format: ExportFormat, mode: ExportMode, fallbackName: string): Promise<void> =>
+    downloadAndSave(
+      draftsApi.exportFilePath(draftId, versionNo, format),
+      fallbackName,
+      mode === 'filing' ? { mode } : undefined,
+    ),
 };
 
 // ---------------------------------------------------------------------------------------------

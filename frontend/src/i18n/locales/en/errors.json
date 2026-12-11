@@ -59,6 +59,8 @@
   "network_error": "Could not connect to the server. Check your internet connection.",
   "timeout": "The server did not respond in time. Please try again.",
   "service_unavailable": "The service is temporarily unavailable. Please try again later.",
+  "pdf_unavailable": "PDF export is not available on this server. Export the Word document instead.",
+  "pdf_failed": "The PDF could not be created. Try again or export the Word document.",
   "internal_error": "An unexpected server error occurred. If it persists, give your administrator the reference ID.",
   "invalid_mfa_code": "Invalid or expired verification code. Please try again.",
   "invalid_current_password": "The current password is incorrect.",

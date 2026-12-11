@@ -333,6 +333,8 @@ export interface Meta {
   usd_inr_rate?: number;
   /** Whether this deployment sends e-mail (a batch draft's lawyer is mailed only then). */
   email_enabled?: boolean;
+  /** Whether drafts can be exported as PDF (LibreOffice is installed on the server). */
+  pdf_export?: boolean;
 }
 
 // ---------------------------------------------------------------------------------------------
