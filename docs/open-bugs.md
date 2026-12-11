@@ -43,11 +43,76 @@ Fields of an entry:
 
 ## Open
 
-No defect is open. OB-28, found on 2026-11-17 in the capture of the English screenshots, and OB-27, found on 2026-11-16
-in the work on FU-34 to FU-48, were fixed at the product owner's decision; OB-22 to OB-26, found the same day in a scan
+OB-29 to OB-31 were found on 2026-12-10 in a dry run of the upload checks, text extraction, chunking and language
+detection (without OCR) over the 1,729 PDF and DOCX files of a real DRT practice, on the laptop where it is kept (no
+file, name or result of it left that laptop; the counts below are the only record). They are to be fixed in the pull
+request that adds her other file types (FU-55). OB-28, found on 2026-11-17 in the capture of the English screenshots,
+and OB-27, found on 2026-11-16 in the work on FU-34 to FU-48, were fixed at the product owner's decision; OB-22 to OB-26, found the same day in a scan
 of the interface by hand (the Docker stack of `main` in Chrome), were fixed that day (all under "Closed"); the add-on
 features found in that scan are FU-34 to FU-44 in [follow-ups.md](follow-ups.md). Since the fix of OB-19 the
 accessibility journeys 47 and 48 accept no violation: `ALLOW_LIST` in `frontend/e2e/functional/a11y.spec.ts` is empty.
+
+### OB-29: A PDF whose `%PDF-` header follows a few line breaks is refused as an unsupported file
+
+- **Status:** Open.
+- **Found:** 2026-12-10, in the dry run over a real practice's files (see "Open").
+- **Area:** upload checks and ingestion: `backend/verdictum/services/ingestion/validate.py` (`validate_upload`,
+  `detect_kind`).
+- **Severity:** Medium.
+- **Description:** 27 of the 1,729 files are genuine PDFs whose first bytes are 2 to 9 bytes of CR LF line breaks
+  before `%PDF-` (made by iLovePDF, Word 2010 to 2021, several office scanners, iOS and PDF Complete). PDFium opens all
+  27, as do PDF readers. `validate_upload` requires the file to start with `%PDF-` and refuses them with
+  `415 unsupported_file_type` (`details.reason = "content_mismatch"`); `detect_kind` has the same check.
+- **Impact:** the lawyer cannot upload these documents, and the message ("Only PDF and DOCX files can be uploaded")
+  does not say why, since the file is a PDF.
+- **How to reproduce:** prepend `\r\n\r\n` to any sample PDF (`printf '\r\n\r\n' > x.pdf; cat
+  samples/in/01_legal_notice_s138_en.pdf >> x.pdf`) and upload it: `415 unsupported_file_type`, reason
+  `content_mismatch`.
+- **Workaround:** open and save the PDF again in a PDF reader, or print it to PDF.
+- **Where it is referenced:** this entry.
+- **Proposed fix:** accept the header within the first 1,024 bytes when only whitespace comes before it (what PDF
+  readers accept), in both functions; keep the polyglot protections (a ZIP or HTML prefix stays refused); decide
+  whether to store the file as uploaded (same hash, duplicates found as before) or without the prefix. Tests with a
+  prefixed fictional PDF.
+- **Revisit:** in the pull request of FU-55.
+
+### OB-30: An English PDF with a thin layer of junk text gets the Hungarian language warning in an India firm
+
+- **Status:** Open.
+- **Found:** 2026-12-10, in the dry run over a real practice's files (see "Open").
+- **Area:** language detection at ingestion: `backend/verdictum/services/ingestion/pipeline.py` (`language_evidence`,
+  `language_mismatch`).
+- **Severity:** Low.
+- **Description:** for 3 English PDFs whose text layer is a thin layer of OCR junk, the function-word count detects
+  `hu`. `language_mismatch` then reports a mismatch with the chosen `en` (same script, detected language differs), so
+  the document gets the `language_mismatch` warning, although Hungarian is not a language of the India profile.
+- **Impact:** a misleading warning on the document; nothing else changes (the chosen language is kept).
+- **How to reproduce:** `language_mismatch(LanguageEvidence(detected="hu", …), "en")` returns `True` whatever the
+  firm's profile; the 3 files are not in the repository.
+- **Workaround:** ignore the warning.
+- **Where it is referenced:** this entry.
+- **Proposed fix:** in a firm whose profile does not allow a detected language (`hu` in the India profile), treat the
+  detection as unsure (`None`) for the warning; the Hungarian firm's behaviour and the golden snapshots must not
+  change.
+- **Revisit:** in the pull request of FU-55.
+
+### OB-31: An Office lock file named like a Word document is refused as an unsupported file type
+
+- **Status:** Open.
+- **Found:** 2026-12-10, in the dry run over a real practice's files (see "Open").
+- **Area:** upload checks: `backend/verdictum/services/ingestion/validate.py`, the upload error texts of the SPA.
+- **Severity:** Low.
+- **Description:** Word leaves a small lock file `~$<name>.docx` next to an open document (5 in the folder). It is
+  not a ZIP, so the upload is refused with `415 unsupported_file_type` (`content_mismatch`), shown as "Unsupported file
+  type. Only PDF and DOCX files can be uploaded." for a file whose name ends in `.docx`. (An empty file already gets
+  its own message, "The file is empty.")
+- **Impact:** a confusing message when a folder is uploaded as it is.
+- **How to reproduce:** upload a 162-byte file named `~$test.docx` that is not a ZIP: the message above.
+- **Workaround:** none needed; the lock file holds no content.
+- **Where it is referenced:** this entry.
+- **Proposed fix:** recognise `~$` names (and a non-ZIP `.docx`) and say that it is a Word lock file or a damaged
+  document, in all four bundles; or skip lock files when several files are uploaded at once.
+- **Revisit:** in the pull request of FU-55.
 
 ## Closed
 
