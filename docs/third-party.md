@@ -246,7 +246,7 @@ These are the `dependencies` in `frontend/package.json`. They are bundled into t
 | qrcode | `^1.5.4` | 1.5.4 | MIT | Renders the TOTP enrolment QR code in the browser (`frontend/src/features/account/qr.ts`); no external QR service is used |
 | react | `^19.3.1` | 19.3.1 | MIT | UI library |
 | react-dom | `^19.3.1` | 19.3.1 | MIT | DOM renderer |
-| react-router | `^7.18.4` | 7.18.4 | MIT | Routing |
+| react-router | `^7.18.7` | 7.18.7 | MIT | Routing |
 | recharts | `^3.10.1` | 3.10.1 | MIT | Chart engine used by @mantine/charts |
 
 **Production dependency closure.** `frontend/package-lock.json` resolves these 20 packages to **122 packages**.
