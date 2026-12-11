@@ -491,9 +491,16 @@ export const AUDIT_TARGET_TYPES = [
  * The `admin:audit.actions.*` key of an entry's label. Before 2026-10-27 the server recorded the correct
  * password of a user with two-step verification as `auth.login.success` with `details.mfa_pending: true`,
  * although the second factor was still missing; such entries get the label of `auth.login.mfa_pending`.
+ * `draft.exported` is labelled by its `format` and `mode` (since 2026-12-11 also PDF and the filing copy);
+ * an entry without them, like every earlier one, is the Word file of the review copy.
  */
 export function auditActionKey(action: string, details: Record<string, unknown> | null): string | null {
   if (action === 'auth.login.success' && details?.mfa_pending === true) return 'auth_login_mfa_pending';
+  if (action === 'draft.exported') {
+    const pdf = details?.format === 'pdf';
+    if (details?.mode === 'filing') return pdf ? 'draft_exported_filing_pdf' : 'draft_exported_filing_docx';
+    if (pdf) return 'draft_exported_pdf';
+  }
   return codeKey(action);
 }
 

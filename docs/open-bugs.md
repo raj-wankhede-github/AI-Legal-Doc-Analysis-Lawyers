@@ -48,7 +48,8 @@ detection (without OCR) over the 1,729 PDF and DOCX files of a real DRT practice
 file, name or result of it left that laptop; the counts below are the only record). They are to be fixed in the pull
 request that adds her other file types
 ([FU-55](follow-ups.md#fu-55-her-other-file-types-word-97-documents-photos-archives-and-larger-pdfs)). OB-32 was found
-on 2026-12-11 in documenting the filing copy and the PDF export. OB-28, found on
+on 2026-12-11 in documenting the filing copy and the PDF export and fixed in the same pull request (under "Closed").
+OB-28, found on
 2026-11-17 in the capture of the English screenshots, and OB-27, found on 2026-11-16 in the work on FU-34 to FU-48, were
 fixed at the product owner's decision; OB-22 to OB-26, found the same day in a scan of the interface by hand (the Docker
 stack of `main` in Chrome), were fixed that day (all under "Closed"); the add-on features found in that scan are FU-34
@@ -120,9 +121,24 @@ violation: `ALLOW_LIST` in `frontend/e2e/functional/a11y.spec.ts` is empty.
 - **Revisit:** in the pull request of
   [FU-55](follow-ups.md#fu-55-her-other-file-types-word-97-documents-photos-archives-and-larger-pdfs).
 
+## Closed
+
+OB-8 to OB-15 were found and fixed on 2026-11-05, and OB-21 found on 2026-11-05 and fixed on 2026-11-06, in the work
+on the functional browser journeys
+([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)). OB-16 to OB-20,
+found in the same work, were fixed on 2026-11-12 (pull request #64). OB-22 to OB-26 were found on 2026-11-16 in a
+scan of the interface by hand (the Docker stack of `main` in Chrome) and fixed the same day (pull request
+#70). OB-27, found the same day in the work on FU-34 to FU-48, was fixed the next day (pull request
+#75). OB-28, found on 2026-11-17 in the capture of the English screenshots, was fixed the same day (pull request #76). OB-32, found on
+2026-12-11 in documenting the filing copy and the PDF export, was fixed the same day (pull request #PRNUM).
+
 ### OB-32: The audit log calls every draft export "Draft exported (DOCX)", also a PDF and a filing copy
 
-- **Status:** Open.
+- **Status:** Fixed (2026-12-11, pull request #PRNUM): `auditActionKey` labels `draft.exported` by
+  `details.format` and `details.mode` ("Draft exported (PDF)", "Filing copy exported (DOCX)", "Filing copy exported
+  (PDF)", new keys in the four bundles); an entry without them, like every earlier one and every Hungarian export, keeps
+  "Draft exported (DOCX)". Checked by the Vitest test "names a draft export by its format and copy" of
+  `frontend/src/pages/__tests__/AdminAuditPage.test.tsx` (the four labels in one list, the keys in every bundle).
 - **Found:** 2026-12-11, in documenting the filing copy and the PDF export.
 - **Area:** the audit page of the SPA: `admin:audit.actions.draft_exported` in the four locale bundles,
   `auditActionKey` in `frontend/src/features/admin/adminUtils.ts`.
@@ -139,17 +155,6 @@ violation: `ALLOW_LIST` in `frontend/e2e/functional/a11y.spec.ts` is empty.
 - **Where it is referenced:** [api.md §5](api.md#5-audit-actions) (the details of `draft.exported`).
 - **Proposed fix:** choose the label from `details.format` and `details.mode` in `auditActionKey` (as for
   `auth_login_mfa_pending`), with keys in all four bundles, or drop "(DOCX)" from the label.
-- **Revisit:** with the next change of the audit page or of the export.
-
-## Closed
-
-OB-8 to OB-15 were found and fixed on 2026-11-05, and OB-21 found on 2026-11-05 and fixed on 2026-11-06, in the work
-on the functional browser journeys
-([FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)). OB-16 to OB-20,
-found in the same work, were fixed on 2026-11-12 (pull request #64). OB-22 to OB-26 were found on 2026-11-16 in a
-scan of the interface by hand (the Docker stack of `main` in Chrome) and fixed the same day (pull request
-#70). OB-27, found the same day in the work on FU-34 to FU-48, was fixed the next day (pull request
-#75). OB-28, found on 2026-11-17 in the capture of the English screenshots, was fixed the same day (pull request #76).
 
 ### OB-28: At 1440 px the case list of an Indian firm runs past its card
 

@@ -59,11 +59,11 @@ Update the two right-hand columns when a reviewer signs off a namespace (section
 | `qa` | 40 | questions and answers, example questions | MT, review pending | MT, review pending |
 | `drafts` | 205 | drafting, versions, review, revision, comparison, batch mode, export (review and filing copy) | MT, review pending | MT, review pending |
 | `templates` | 119 | templates, sections, placeholders (with the court and advocate placeholders), starter templates | MT, review pending | MT, review pending |
-| `admin` | 530 | users, invitations, usage (with the cut-off answers per AI feature and the batch calls), budget notice, audit log (with the AI budget alert, the account switch, new recovery codes, the expired invitation, the ended sign-in lock, the hearing diary, the users' own calendars and the reminder times), jobs (with the job that no longer exists and the hearing reminder), settings, AI model and effort per feature (with the output cap hint), batch drafting, the hearing reminder times (India profile), categories | MT, review pending | MT, review pending |
+| `admin` | 533 | users, invitations, usage (with the cut-off answers per AI feature and the batch calls), budget notice, audit log (with the draft exports by format and copy, the AI budget alert, the account switch, new recovery codes, the expired invitation, the ended sign-in lock, the hearing diary, the users' own calendars and the reminder times), jobs (with the job that no longer exists and the hearing reminder), settings, AI model and effort per feature (with the output cap hint), batch drafting, the hearing reminder times (India profile), categories | MT, review pending | MT, review pending |
 | `account` | 118 | profile, password, two-step verification (with new recovery codes), sessions, hearing reminders and the advocate's details for court papers (India profile) | MT, review pending | MT, review pending |
-| **Total** | **1,909** | | | |
+| **Total** | **1,912** | | | |
 
-The 1,909 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
+The 1,912 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
 languages (DESIGN Appendix B), minus `common:languages.coming_soon`, which was removed once Hindi and Marathi became
 selectable, plus `admin:usage.recent.illustrative_model` (2026-10-21: the *illustrative* label of the demo usage rows in
 the UI language), plus 14 keys from the 2026-10-27 UI audit (`auth:logout_failed`, `account:mfa.recovery_file_name`,
@@ -133,7 +133,8 @@ header of the case list's role column, removed on 2026-11-17 (OB-28: the role mo
 keys of the details from eCourts of 2026-11-17 (FU-47, listed below), plus the 16 `account:advocate_profile.*` keys of
 the advocate's details for court papers and the 12 `templates:placeholders.*` keys of the court and advocate
 placeholders of 2026-12-11, plus the 14 keys of the filing copy and the PDF export of the same day (the 12
-`drafts:export_menu.*` keys and `errors:pdf_unavailable` and `errors:pdf_failed`; all three listed below). The table was
+`drafts:export_menu.*` keys and `errors:pdf_unavailable` and `errors:pdf_failed`; all three listed below), plus the 3
+audit labels of a draft export by format and copy of the same day (OB-32, listed below). The table was
 recounted from the bundles on 2026-12-11: its `cases` row and its total had been 43 keys short (1,824 instead of 1,867
 before that day's keys). Both translations were machine-written on 2026-10-20 (Hindi by WP2a, Marathi by WP2b); the
 strings changed on 2026-10-21 for the English default (placeholder examples, missing-data marker hints, the illustrative
@@ -691,6 +692,14 @@ telefonszáma"; `advocate.email` ("advocate's e-mail address"): Hindi "अधि
 पत्ता", Hungarian "az ügyvéd e-mail-címe"; `advocate.office_address` ("advocate's office address"): Hindi "अधिवक्ता के
 कार्यालय का पता", Marathi "वकिलांच्या कार्यालयाचा पत्ता", Hungarian "az ügyvédi iroda címe". The thirteen India
 categories of the same day are in section 4.2.
+
+The audit labels of a draft export by format and copy of 2026-12-11 (OB-32: `admin:audit.actions.draft_exported_pdf`,
+`draft_exported_filing_docx` and `draft_exported_filing_pdf`, built like `draft_exported`, which keeps its text) are
+machine-written, **native review pending**; the Hungarian ones were written by an agent and need a check too:
+"Draft exported (PDF)": Hindi "मसौदा निर्यात किया गया (PDF)", Marathi "मसुदा निर्यात केला (PDF)", Hungarian "Tervezet
+exportálva (PDF)"; "Filing copy exported (DOCX)": Hindi "दाखिल प्रति निर्यात की गई (DOCX)", Marathi "दाखल प्रत निर्यात
+केली (DOCX)", Hungarian "Benyújtási példány exportálva (DOCX)"; "Filing copy exported (PDF)": Hindi "दाखिल प्रति निर्यात
+की गई (PDF)", Marathi "दाखल प्रत निर्यात केली (PDF)", Hungarian "Benyújtási példány exportálva (PDF)".
 
 The Hindi and Marathi texts of the export menu of the draft editor of 2026-12-11 (India profile: the review copy and the
 filing copy, each as Word and PDF, and the check before the filing copy is downloaded; the 12 `drafts:export_menu.*`
