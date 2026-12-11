@@ -244,7 +244,7 @@ Settings come from `backend/verdictum/config.py`. The full environment table is 
 | `VERDICTUM_BEDROCK_REGION` | `eu-central-1` | AWS region of the Bedrock client |
 | `VERDICTUM_OCR_VISION_FALLBACK` | `false` | Enables `transcribe_page_image` for scanned pages (in demo mode a simulated reading, a fixed demo text per language at $0, since 2026-11-12). Each firm also has its own switch (`firms.ocr_vision_fallback`), and both must be on. New India-profile firms start with the firm switch off |
 | `VERDICTUM_OCR_ENGINE` | `tesseract` | `tesseract` or `none`. With `none`, scanned pages go straight to vision OCR if it is enabled |
-| `VERDICTUM_OCR_LANGUAGES` | `hun+eng+hin+mar` | Tesseract model allow-list; each document is OCR'd only with its language's models: hu `hun+eng`, en `eng`, hi `hin+eng`, mr `mar+eng`. For `hu` documents that value is also the `language_hint` of vision OCR; `en`, `hi` and `mr` documents send a language name instead (`languages.VISION_LANGUAGE_HINTS`, for example "Hindi (Devanagari script), with some English") |
+| `VERDICTUM_OCR_LANGUAGES` | `hun+eng+hin+mar` | Tesseract model allow-list; each document is OCR'd only with its language's models: hu `hun+eng`, en `eng`, hi `hin+eng`, mr `mar+eng` (a scanned Marathi page with a ब is read a second time with `mar_best+eng` while `VERDICTUM_OCR_CROSS_CHECK` is on, the default, and only ब → व is taken from it; [OB-33](open-bugs.md#ob-33-marathi-ocr-reads-the-letter-va-as-ba-on-photocopied-scans)). For `hu` documents that value is also the `language_hint` of vision OCR; `en`, `hi` and `mr` documents send a language name instead (`languages.VISION_LANGUAGE_HINTS`, for example "Hindi (Devanagari script), with some English") |
 | `VERDICTUM_RATE_LIMIT_ENABLED` | `true` | Switches all rate limits, including the shared AI limit (see [§13](#13-cost-tracking-and-budgets)) |
 
 Effort levels are `low`, `medium`, `high`, `xhigh` and `max`. Settings validate them, and the provider checks
@@ -467,8 +467,14 @@ flagged and 8 of the 68 worse ones are missed. No whole number from 70 to 92 giv
 the image reads Hindi with the `tessdata_best` `script/Devanagari` model instead of the Debian `hin` model
 ([OB-1](open-bugs.md#ob-1-hindi-ocr-proof-page-misreads-the-cheque-number)); on a small sample of 16 further
 degraded renders of the Hindi page read with it, 83 still flagged none of the 12 good readings and all 4 worse
-ones. The three proof pages and the demo memo read 8.9 to 11.2 points above 83. The measurement is described in
-[Testing](testing.md).
+ones. The three proof pages and the demo memo read 8.9 to 11.2 points above 83 (the fourth proof page of 2026-12-11,
+`mr_inkspread`, at 89.4, 6.4 above). The measurement is described in [Testing](testing.md).
+
+The vision fallback works on the Tesseract result as it stands after the Marathi cross-check (2026-12-11,
+[OB-33](open-bugs.md#ob-33-marathi-ocr-reads-the-letter-va-as-ba-on-photocopied-scans)): a scanned Marathi page whose
+main reading holds a ब is read a second time with the `tessdata_best` `mar` model (`mar_best`), and only a ब that this
+second reading has as व is corrected. The second reading never changes the confidence, so it does not change when vision
+OCR is tried.
 
 The PNG is rendered at decreasing DPI (200, 150, 110, 80) until it fits `MAX_VISION_PNG_BYTES`. Before each
 page, `_vision_transcriber` in `services/ingestion/pipeline.py` checks the firm budget. When the budget is
@@ -1535,7 +1541,7 @@ deliberately simple.
 | Hungarian legal content | Prompt wording, template instructions, demo fixtures and metadata labels have not been reviewed by a Hungarian lawyer | Legal review by the client's team before production |
 | Indian legal content and Hindi/Marathi text | The `_in` prompts, the schema overrides, the 25 starter templates and the India demo fixtures name statutes and judgments as "verify" hints. The Hindi and Marathi markers, role words and notes are machine-written | Review by an Indian advocate and by Hindi and Marathi native speakers before any client demo (agreed with the product owner) |
 | Token estimate for Devanagari | One estimated token per Devanagari code point is a conservative guess, so Hindi and Marathi cases are cut earlier than necessary | Count the India demo case with the token-counting API (one call, needs an API key) and adjust `text.scripts.estimate_tokens` only |
-| Devanagari OCR threshold | 83 for Hindi and Marathi was calibrated on synthetic proof pages, not on real scans (the product owner confirmed the value on 2026-10-27) | Measure on real scanned Indian documents; change only `LOW_CONFIDENCE_THRESHOLDS` |
+| Devanagari OCR threshold | 83 for Hindi and Marathi was calibrated on synthetic proof pages, not on real scans (the product owner confirmed the value on 2026-10-27). Marathi OCR text was measured on 15 real pages of one pilot user on 2026-12-11 (the cross-check of [OB-33](open-bugs.md#ob-33-marathi-ocr-reads-the-letter-va-as-ba-on-photocopied-scans)), the threshold not | Measure on real scanned Indian documents; change only `LOW_CONFIDENCE_THRESHOLDS` |
 | Streaming | Since 2026-11-02 a call whose `max_tokens` is above 21,333 is streamed and collected (`messages.stream(...).get_final_message()`); with the default caps only analysis is ([§3](#3-models-effort-and-other-settings)). Nothing is streamed to the browser: a Q&A answer still arrives in one piece | Stream Q&A answers to the screen if waiting for long answers becomes a problem (roadmap) |
 | Bedrock dependencies | `boto3`/`botocore` are not installed, so SigV4-signed Bedrock requests fail with `ModuleNotFoundError`. The error is not mapped to an `AIError`. Never run against AWS | Add `boto3` (for example the SDK's `bedrock` extra) or support a Bedrock API key (`AWS_BEARER_TOKEN_BEDROCK`) in compose. Then test against a real EU Bedrock endpoint |
 | Bedrock fallback | The refusal fallback works on the Claude API only. The SDK's client-side fallback middleware is not wired in for Bedrock | Add the client-side middleware, or document refusals as final on Bedrock |

@@ -84,17 +84,22 @@ way to confirm the running configuration.
 
 ### 3.1 OCR language packs and the self-test
 
-The backend image contains the Tesseract models `hun`, `eng`, `hin` and `mar` (`hin` is the `tessdata_best`
-`script/Devanagari` model, pinned by commit and SHA-256;
-[Deployment §5.9](deployment.md#59-ocr-languages-and-language-packs)), and its build fails without one of them. A
-model can still be missing when Tesseract runs outside the image or in a custom image. Tesseract 5.3.0 does not
-fail then: it reads the page with the remaining model (`eng`). For a Hindi or Marathi document that gives unusable
-Latin text with a low confidence, which ingestion stores with the warning `ocr_low_confidence`. Two checks catch
-it:
+The backend image contains the Tesseract models `hun`, `eng`, `hin`, `mar` and `mar_best` (`hin` is the
+`tessdata_best` `script/Devanagari` model and `mar_best` the `tessdata_best` `mar` model, both pinned by commit and
+SHA-256; [Deployment §5.9](deployment.md#59-ocr-languages-and-language-packs)), and its build fails without one of
+them. `mar_best` serves only the Marathi cross-check (`VERDICTUM_OCR_CROSS_CHECK`, on by default,
+[OB-33](open-bugs.md#ob-33-marathi-ocr-reads-the-letter-va-as-ba-on-photocopied-scans)): a scanned Marathi page is read
+a second time with it, and only a ब that it reads as व is corrected. Without `mar_best` (outside the image) Marathi
+pages are read once and the worker logs `ocr cross-check model unavailable; the cross-check is skipped`;
+`VERDICTUM_OCR_CROSS_CHECK=false` turns the check off. Pages it corrected log `ocr cross-check corrected letters` with
+the number of letters, never the text. A model can still be missing when Tesseract runs outside the image or in a custom
+image. Tesseract 5.3.0 does not fail then: it reads the page with the remaining model (`eng`). For a Hindi or Marathi
+document that gives unusable Latin text with a low confidence, which ingestion stores with the warning
+`ocr_low_confidence`. Two checks catch it:
 
 - **At worker start-up** the worker compares the allow-list (`VERDICTUM_OCR_LANGUAGES`) with the installed models
   and logs a warning `ocr.language_pack_missing` with the fields `missing` and `allowed` when one is missing
-  (nothing when OCR is off or Tesseract is absent):
+  (`mar_best` too while the cross-check is on and `mar` is allowed; nothing when OCR is off or Tesseract is absent):
 
   ```bash
   docker compose logs worker | grep ocr.language_pack_missing
@@ -113,7 +118,7 @@ it:
   ```
 
   It prints one JSON line per proof page (confidence, character error rate, missing tokens, time) and ends with
-  `all gates passed (3 fixtures)`. Exit code 0 means every gate passed, 1 that one failed (no Tesseract, a missing
+  `all gates passed (4 fixtures)`. Exit code 0 means every gate passed, 1 that one failed (no Tesseract, a missing
   model, a fixture whose checksum does not match, a page not read as Devanagari, a character error rate above the
   manifest's limit or a required token not found), 2 that `--fixtures` or `--tessdata-dir` is not usable.
   `--report-only` applies only the sanity gates, not the manifest's limits; `--tessdata-dir DIR` also runs the pages
@@ -122,9 +127,9 @@ it:
 
 The self-test is `python -m verdictum.ocr_selftest`, not a subcommand of `python -m verdictum.cli`, on purpose: it
 builds its own settings (no `.env`, no secrets; the allow-list comes from `VERDICTUM_OCR_LANGUAGES`, by default
-`hun+eng+hin+mar`), never opens a database, never calls an AI provider and writes nothing but Tesseract's scratch
-files in the temp directory. So it runs in a read-only container without a database or network, in CI and before
-a stack exists.
+`hun+eng+hin+mar`, and the Marathi cross-check from `VERDICTUM_OCR_CROSS_CHECK`, by default on), never opens a database,
+never calls an AI provider and writes nothing but Tesseract's scratch files in the temp directory. So it runs in a
+read-only container without a database or network, in CI and before a stack exists.
 
 To check languages end to end on a **test** stack, `deploy/scripts/smoke_languages.py` uploads the Indian sample
 documents over the API (and, with the credentials of a Hungarian-profile firm admin, a Hungarian scan) and checks

@@ -60,7 +60,7 @@ run everything locally (on SQLite and on PostgreSQL), what CI runs, the test dat
 | Sample documents | pytest (`samples/source/tests`) | 57 test functions, **94 tests** collected (39 for the Hungarian set, 55 for the Indian set and the OCR proof pages) | **94 passed** (2026-10-27, final gate after the fixes of the UI test campaign and at the phase 4 close-out, with the generator tooling, on Windows, `VERDICTUM_SAMPLES_STRICT=1`; on 2026-10-20 also in a Linux `python:3.12-slim-bookworm` container); also runs in CI's `samples` job ([§8](#8-sample-document-tests)) |
 | Language smoke test against a running stack | `deploy/scripts/smoke_languages.py` ([§9](#9-how-to-run-the-tests)) | Upload, OCR, labels, warnings, change of language, search and tenant isolation over the API | **52 passed, 0 failed** against the seeded local Docker stack (2026-10-27, phase 4); 37 further read-only API checks of an ad-hoc script (not part of the repository) also passed. Not in CI |
 | Browser (screenshots) | Playwright, Chromium (`frontend/e2e/screenshots.spec.ts`; `screenshots-in.spec.ts` for the Indian demo firm, written in phase 3 and first run in phase 4) | **26 tests** in the Hungarian firm's spec (one per screenshot; a Hungarian run skips the English-only shots 23 to 26: the language menu and switching between accounts), 13 in the Indian firm's | English set: **3 passed** for the shots of switching between accounts (24 to 26, added 2026-11-04, `--only 24,25,26` against a freshly seeded local development stack); **23 passed** against a freshly seeded local Docker stack (2026-10-27, after the fixes of the UI test campaign; first captured on 2026-10-19). The Hungarian set was captured on 2026-10-19, before the language dropdown (22 passed), and is kept as published. Indian set: **13 passed** in English, **3** each in Hindi and Marathi (2026-10-27, the same stack). Not in CI. Since 2026-11-04 the screenshot specs are the Playwright project `screenshots` (`default: false`; the `screenshots*` npm scripts select it). The functional journeys are the next row |
-| Browser (functional journeys) | Playwright with axe-core (`@axe-core/playwright` 4.14), Chromium (`frontend/e2e/functional/`, project `functional`, `npm run e2e`); Firefox and WebKit by hand (`npm run e2e:browsers`); [§6.1](#61-functional-browser-journeys-playwright) | **52 tests** in 20 files: 50 journeys, the two phone journeys at two sizes (journey 51 added on 2026-11-16, not run yet) | See [§6.1](#61-functional-browser-journeys-playwright). In CI weekly and by hand since 2026-11-05, and on every pull request that changes code since 2026-11-17, in Chromium (workflow *Browser journeys*, [§10](#10-ci-pipeline)) |
+| Browser (functional journeys) | Playwright with axe-core (`@axe-core/playwright` 4.14), Chromium (`frontend/e2e/functional/`, project `functional`, `npm run e2e`); Firefox and WebKit by hand (`npm run e2e:browsers`); [§6.1](#61-functional-browser-journeys-playwright) | **53 tests** in 20 files: 51 journeys, the two phone journeys at two sizes (journey 51 added on 2026-11-16, journey 52 on 2026-12-11) | See [§6.1](#61-functional-browser-journeys-playwright). In CI weekly and by hand since 2026-11-05, and on every pull request that changes code since 2026-11-17, in Chromium (workflow *Browser journeys*, [§10](#10-ci-pipeline)) |
 | Browser (screenshot baselines) | Playwright, Chromium (`frontend/e2e/visual/`, project `visual`, `npm run e2e:visual`; since 2026-11-12, FU-26); [§6.2](#62-screenshot-baselines-of-key-screens-playwright-visual) | **5 tests** in 1 file: the sign-in page (light and dark), the dashboard, the source drawer and the draft editor, each compared with its baseline (`win32` and `linux` committed) | **5 passed** twice in a row on the local development stack, and twice more after a fresh reseed (2026-11-12); a deliberate CSS change failed them with a diff image. By hand, and since 2026-11-13 in CI before the journeys (workflow *Browser journeys*, Linux baselines written on its runner): 5 passed in the run that wrote them and in a full run on another runner, and the brand navy one shade lighter failed four of them with diff images in the artifact ([§10](#10-ci-pipeline)) |
 | Browser check of the AI model settings | Playwright, Chromium, a scratch script (not in the repository) against the seeded Docker stack | The admin card and its audit entries, a lawyer's access, the budget refusal of every AI action, the Hungarian UI | **All checks passed** (2026-10-28, gate of the AI model settings). The stack migrated to `0004` and was seeded; in Chromium the admin of the Indian demo firm changed Q&A to Sonnet 5.5 with effort Medium and Revise with AI to Haiku 5.5 with effort Low in the card *AI model and effort per feature* (one audit entry per feature with the previous and new model and effort, readable in English and Hindi), the lawyer of the firm had no administration menu, got 403 from `/api/admin/ai-settings` and could still ask questions, and with the budget at 0 or below the month's spend Q&A, an analysis step, a new draft and a revision were refused with 402 `ai_budget_exceeded` while viewing documents, search, manual edits and the Word export kept working; the Hungarian UI showed the card in Hungarian. Not in CI |
 
@@ -76,7 +76,7 @@ calls the real Claude API.
 
 ```mermaid
 flowchart TB
-    E2E["Browser - Playwright<br/>50 functional journeys (CI: code pull requests, weekly) and the screenshot specs"]
+    E2E["Browser - Playwright<br/>51 functional journeys (CI: code pull requests, weekly) and the screenshot specs"]
     SMOKE["Container smoke test - CI docker job<br/>production-mode stack behind Caddy"]
     PG["PostgreSQL integration - 56 postgres-marked tests<br/>RLS, roles, grants, migrations, FTS"]
     API["API and job integration - pytest + TestClient<br/>real database per test, permission matrices"]
@@ -182,31 +182,38 @@ leaves out, red markers, cause title, layouts by section key, numbering, docket,
 
 ### 3.3 Real-Tesseract tests and the OCR proof
 
-Most OCR tests use a fake Tesseract that returns fixed words and confidences. Seven tests read real pages with a
+Most OCR tests use a fake Tesseract that returns fixed words and confidences. Eight tests read real pages with a
 real Tesseract binary and skip themselves when it, or a model they need, is missing:
 
 | Test | Models | What it proves |
 |---|---|---|
 | `test_ingestion_extract.py::test_real_tesseract_reads_the_scanned_invoice` | `hun` and `eng` (those installed) | The Hungarian sample scan `samples/03_vegszamla_szkennelt.pdf` is read by OCR and contains the invoice number `EM-2026/0147` |
-| `test_ingestion_extract.py::test_real_tesseract_reads_devanagari_scans` (3: `hi_clean`, `mr_clean`, `mr_degraded`) | `hin`, `mar` | Each OCR proof page, read with the production threshold, passes the same gates as in the self-test (below) and gets no `ocr_low_confidence` warning |
+| `test_ingestion_extract.py::test_real_tesseract_reads_devanagari_scans` (4: `hi_clean`, `mr_clean`, `mr_degraded`, `mr_inkspread`) | `hin`, `mar`; `mar_best` for `mr_inkspread` | Each OCR proof page, read with the production threshold (and the Marathi cross-check, [OB-33](open-bugs.md#ob-33-marathi-ocr-reads-the-letter-va-as-ba-on-photocopied-scans)), passes the same gates as in the self-test (below) and gets no `ocr_low_confidence` warning |
 | `test_ingestion_extract.py::test_real_tesseract_rereads_the_fragmented_marathi_layer` | `mar` | The Chrome-printed Marathi PDF whose PDFium text layer is fragmented is re-read by Tesseract (`mar+eng`, never vision) at the production threshold: fragmentation at most 0.2, gate CER at most 0.05, at least two source sentences verbatim |
 | `test_ingestion_extract.py::test_real_tesseract_rereads_a_shree_lipi_layer` | `mar` | A Marathi page whose text layer holds Shree-Lipi glyph codes: the Tesseract text replaces the layer without warnings, is mostly Devanagari, has no legacy codes left and a gate CER of at most 0.05 (measured in the api image: confidence 93.8, gate CER 0.0031) |
-| `test_ocr_selftest.py::test_real_tesseract_passes_the_self_test` | `hun`, `eng`, `hin`, `mar` | `python -m verdictum.ocr_selftest --fixtures samples/ocr-smoke` passes every gate of the committed manifest |
+| `test_ocr_selftest.py::test_real_tesseract_passes_the_self_test` | `hun`, `eng`, `hin`, `mar`; `mar_best` for all four pages | `python -m verdictum.ocr_selftest --fixtures samples/ocr-smoke` passes every gate of the committed manifest: all four pages where `mar_best` is installed; without it the three older pages, with the cross-check off |
 
-They are skipped on a development machine without Tesseract (7 of the 62 local skips) and in the `backend-postgres`
-CI job. They run in the CI `backend` job, which installs Tesseract with `hun`, `eng`, `hin` and `mar`, and they
-passed inside the api image (the 373-test row of [§1](#1-summary)). For `hin` the job installs, like the api
-image, the `tessdata_best` `script/Devanagari` model (commit `e12c65a9`, SHA-256 `7ffe34c3…`, checked with
-`sha256sum -c`) over the file of Ubuntu's `tesseract-ocr-hin` package, because the `hin` models read the cheque
-number of `hi_clean` wrongly ([OB-1](open-bugs.md#ob-1-hindi-ocr-proof-page-misreads-the-cheque-number), fixed on
-2026-11-03).
+They are skipped on a development machine without Tesseract (the Tesseract-only skips of [§1](#1-summary)) and in
+the `backend-postgres` CI job. They run in the CI `backend` job, which installs Tesseract with `hun`, `eng`, `hin` and
+`mar` but not yet `mar_best` ([FU-66](follow-ups.md#fu-66-the-marathi-cross-check-model-and-the-journey-count-in-ci)):
+there `mr_inkspread` is skipped and `test_real_tesseract_passes_the_self_test` reads the three older pages with the
+cross-check off, while the `docker` job's self-test reads all four pages in the api image. They passed inside the api
+image (the 373-test row of [§1](#1-summary)). For `hin` the job installs, like the api image, the `tessdata_best`
+`script/Devanagari` model (commit
+`e12c65a9`, SHA-256 `7ffe34c3…`, checked with `sha256sum -c`) over the file of Ubuntu's `tesseract-ocr-hin` package,
+because the `hin` models read the cheque number of `hi_clean` wrongly
+([OB-1](open-bugs.md#ob-1-hindi-ocr-proof-page-misreads-the-cheque-number), fixed on 2026-11-03).
 
-**The proof pages.** `samples/ocr-smoke/` holds three fictional, image-only A4 pages of 15 lines each from a
-cheque-dishonour matter ([samples/ocr-smoke/README.md](../samples/ocr-smoke/README.md)): `hi_clean.pdf` (Hindi) and
-`mr_clean.pdf` (Marathi) as clean 300 DPI scans, and `mr_degraded.pdf`, the Marathi text at 200 DPI with more skew,
-blur, noise and JPEG artefacts. Each page has a ground-truth file written from the NFC source strings that were
-rendered, never from a PDF text layer. `manifest.json` lists the content language, the hash and size, the tokens to
-look for (`must_contain`) and the gates of each page.
+**The proof pages.** `samples/ocr-smoke/` holds four fictional, image-only A4 pages of 15 lines each
+([samples/ocr-smoke/README.md](../samples/ocr-smoke/README.md)). Three are from a cheque-dishonour matter:
+`hi_clean.pdf` (Hindi) and `mr_clean.pdf` (Marathi) as clean 300 DPI scans, and `mr_degraded.pdf`, the Marathi text at
+200 DPI with more skew, blur, noise and JPEG artefacts. The fourth, `mr_inkspread.pdf` (2026-12-11,
+[OB-33](open-bugs.md#ob-33-marathi-ocr-reads-the-letter-va-as-ba-on-photocopied-scans)), is a hearing summary of a
+fictional recovery case full of व, set in 12 pt and scanned at 200 DPI with the strokes spread by 2 pixels, like a
+photocopy of a photocopy: the Debian `mar` model reads some of its व as ब, and the Marathi cross-check corrects them.
+Each page has a ground-truth file written from the NFC source strings that were rendered, never from a PDF text layer.
+`manifest.json` lists the content language, the hash and size, the tokens to look for (`must_contain`) and the gates of
+each page.
 
 **How a page is judged** (`backend/verdictum/ocr_selftest.py`; the pytest above applies the same rules):
 
@@ -215,7 +222,9 @@ look for (`must_contain`) and the gates of each page.
   verification (`fold_match`: every digit to Latin, the nukta and chandrabindu folded) and with whitespace runs
   collapsed. A Devanagari digit read as the same Latin digit is therefore no error; search and the quote check treat
   them as equal too. The **raw CER** is the same without `fold_match` and is printed for information only.
-- **Sanity gates, always:** the four models are installed; each file matches the hash and size in the manifest;
+- **Sanity gates, always:** the models of the allow-list are installed, and `mar_best` while the Marathi
+  cross-check is on (`VERDICTUM_OCR_CROSS_CHECK`, read from the environment like the allow-list; a Marathi page is
+  then read as ingestion reads it, with the second reading); each file matches the hash and size in the manifest;
   the page was read by Tesseract with a numeric confidence; a Hindi or Marathi page has at least 200 letters, at
   least 60 % of them Devanagari (a page read as Latin gibberish fails here).
 - **Threshold gates, where the manifest sets them** (`--report-only` ignores them): the gate CER is at most
@@ -224,24 +233,29 @@ look for (`must_contain`) and the gates of each page.
   product owner's 5 % target (`target_cer` 0.05) but no `max_cer`, and no token is enforced, so only the sanity
   gates apply. Phase 2 sets the gates from one measurement in the built api image: for each clean page
   `max_cer = min(0.05, ceil((gate CER + 0.02) × 100) / 100)`, and `enforce_must_contain` is true only when every
-  token was found. The degraded page stays report-only (`max_cer` null). A clean page above 0.05 would have meant
-  one better fixture and then a question to the product owner; neither was needed.
+  token was found. The degraded page stays report-only (`max_cer` null); `mr_inkspread` got its gates by the same rule
+  on 2026-12-11. A clean page above 0.05 would have meant one better fixture and then a question to the product owner;
+  neither was needed. Since 2026-12-11 the generator keeps the gates of a page whose bytes did not change and writes
+  the phase-1 values only for a new or changed page.
 
 **Measured numbers.** In the api image (Tesseract 5.3.0, Leptonica 1.82.0), in a container with a read-only root,
 no network and no capabilities. The Marathi pages were measured on 2026-10-27 with the Debian "fast" `mar` model
 `1:4.1.0-2` (7 runs per page, identical). The Hindi page was measured again on 2026-11-03 with the
 `tessdata_best` `script/Devanagari` model that the image uses as `hin` since then (3 runs, identical; the Marathi
-numbers were unchanged in that run).
+numbers were unchanged in that run). `mr_inkspread` was measured on 2026-12-11 with the Marathi cross-check (two gated
+runs, identical; the three older pages read as before, with and without the cross-check).
 
 | Page | Models | Gate CER | Raw CER | Confidence | Letters (Devanagari share) | `max_cer` | Tokens enforced |
 |---|---|---:|---:|---:|---|---|---|
 | `hi_clean.pdf` | `hin+eng` (`hin`: `tessdata_best` `script/Devanagari`) | 0.0058 | 0.0058 | 94.2 | 324 (0.849) | 0.03 | Yes, since 2026-11-03. With the Debian `hin` model (gate CER 0.0058, confidence 91.8) the page read the cheque number `004512` as `004542` (also `138` as `738` and `₹` as `F`), so the tokens were not enforced; [OB-1](open-bugs.md#ob-1-hindi-ocr-proof-page-misreads-the-cheque-number), fixed |
 | `mr_clean.pdf` | `mar+eng` | 0.0015 | 0.0015 | 94.2 | 315 (0.86) | 0.03 | Yes |
 | `mr_degraded.pdf` | `mar+eng` | 0.0061 | 0.0061 | 92.7 | 316 (0.861) | none (report only) | No |
+| `mr_inkspread.pdf` | `mar+eng`, cross-check `mar_best+eng` | 0.0153 (0.0209 without the cross-check) | 0.0153 | 89.4 | 362 (0.967) | 0.04 | Yes; without the cross-check पावती, वाहनाची and सुनावणीचे are missing (read with ब) |
 
-- That is 0.58 %, 0.15 % and 0.61 % against the 5 % target. The rule gives `max_cer` 0.03 for both clean pages:
-  0.0058 + 0.02 = 0.0258 and 0.0015 + 0.02 = 0.0215, both rounded up to the next hundredth.
-- Without `--report-only`, the self-test exits 0 with "all gates passed (3 fixtures)" in the image locally and in
+- That is 0.58 %, 0.15 %, 0.61 % and 1.53 % against the 5 % target. The rule gives `max_cer` 0.03 for both clean
+  pages: 0.0058 + 0.02 = 0.0258 and 0.0015 + 0.02 = 0.0215, both rounded up to the next hundredth; and 0.04 for
+  `mr_inkspread` (0.0153 + 0.02 = 0.0353).
+- Without `--report-only`, the self-test exits 0 with "all gates passed (4 fixtures)" in the image locally and in
   CI. `test_ocr_selftest.py::test_the_committed_phase_2_manifest_gates_on_the_measured_thresholds` pins the
   committed values.
 - Other pages read in the same image: the Indian demo memo `samples/in/03_cheque_return_memo_scanned.pdf`
@@ -336,6 +350,30 @@ identical.
 - Decision (2026-11-03, under the product owner's instruction to decide from the measurement): Hindi uses the
   `tessdata_best` `script/Devanagari` model as `hin` in the image and in CI, pinned by commit and SHA-256 (+27.4 MB);
   Marathi, Hungarian and English keep the Debian models. `hi_clean`'s tokens are enforced since then.
+
+**The Marathi cross-check (2026-12-11,
+[OB-33](open-bugs.md#ob-33-marathi-ocr-reads-the-letter-va-as-ba-on-photocopied-scans)).** The Debian `mar` model reads
+व as ब where the loop of व is filled in (spread ink of a photocopy or fax, a blurred scan of about 150 DPI). It was
+measured locally on real Marathi court scans of a pilot user (15 pages, not in the repository; 159 lines of 5 pages
+corrected by hand, the doubtful letters settled in a blind check by the product owner):
+
+- Character error rate on the corrected lines: Surya 2.78 % (its weights' licence restricts commercial use; about 4
+  minutes a page), Tesseract with the Debian `mar` model 3.02 %, `tessdata_best` `mar` 3.93 %, `tessdata_best`
+  `script/Devanagari` 3.94 %, PaddleOCR-VL 4.06 % (about 4 minutes a page), PaddleOCR 4.5 to 5.0 %, EasyOCR 10.6 %,
+  the local vision model qwen3.5:4b 13 %.
+- The Debian model read 13 of the 152 व as ब. Taking व where the `tessdata_best` model reads व at the aligned place
+  corrected 10 of them and changed none of the 88 real ब (CER 3.02 % → 2.91 %); a correction from Tesseract's
+  Marathi word list turned real ब into व and was dropped. On all 15 pages the cross-check changed 0 to 12 letters a
+  page. On the 7 pages not corrected by hand it changed 28 words, and in a blind check (both spellings next to the
+  word's crop of the scan, in random order) the product owner judged the corrected spelling right in all 28.
+- Time: about 3.3 s more per page on the laptop (Tesseract 5.4); in the api image 1.5 to 2.2 s more per Marathi proof
+  page (`mr_clean` 1.84 → 4.04 s, `mr_degraded` 2.32 → 3.79 s, `mr_inkspread` 1.07 → 2.54 s). A page whose main
+  reading has no ब is read once.
+- Decision (the product owner's request,
+  [USER_DECISIONS.md](design/indic/USER_DECISIONS.md#marathi-ocr-va-read-as-ba-2026-12-11)): the image adds the
+  `tessdata_best` `mar` model as `mar_best` (+13.4 MB), and `VERDICTUM_OCR_CROSS_CHECK` (on by default) lets it decide ब
+  against व on scanned Marathi pages; the main reading stays the Debian model. `backend/tests/test_ocr_cross_check.py`
+  holds its unit tests, `mr_inkspread` and journey 52 its proof.
 
 ### 3.4 The real-LibreOffice test of the PDF export
 
@@ -503,9 +541,9 @@ VERDICTUM_TEST_DATABASE_URL=postgresql+psycopg://postgres:<password>@127.0.0.1:5
 
 ### 6.1 Functional browser journeys (Playwright)
 
-Fifty journeys in 20 spec files of `frontend/e2e/functional/` (52 tests: the two phone journeys run at two sizes) drive
-the real interface against a running stack. Journeys 01 to 10 (2026-11-04) follow the product owner's list of that day
-([USER_DECISIONS.md](design/indic/USER_DECISIONS.md#functional-playwright-suite-2026-11-04)); journeys 11 to 48
+Fifty-one journeys in 20 spec files of `frontend/e2e/functional/` (53 tests: the two phone journeys run at two sizes)
+drive the real interface against a running stack. Journeys 01 to 10 (2026-11-04) follow the product owner's list of that
+day ([USER_DECISIONS.md](design/indic/USER_DECISIONS.md#functional-playwright-suite-2026-11-04)); journeys 11 to 48
 (2026-11-05, [FU-23](follow-ups.md#fu-23-cover-more-of-the-application-with-the-functional-playwright-suite)) cover the
 rest of the application in four groups, shaped by the owner's answers of that day
 ([USER_DECISIONS.md](design/indic/USER_DECISIONS.md#more-browser-journeys-fu-23-2026-11-05)), journey 49 (2026-11-12,
@@ -513,7 +551,9 @@ rest of the application in four groups, shaped by the owner's answers of that da
 [FU-30](follow-ups.md#fu-30-the-firms-ai-vision-switch-on-a-test-stack)) the firm's AI vision switch with scans read by
 the demo provider's simulated AI vision, and journey 51 (2026-11-16,
 [FU-45](follow-ups.md#fu-45-a-browser-journey-and-screenshots-of-the-hearing-diary-and-calendar)) the hearing diary of
-the India profile; the reasons for the set-up are in [ADR
+the India profile, and journey 52 (2026-12-11,
+[OB-33](open-bugs.md#ob-33-marathi-ocr-reads-the-letter-va-as-ba-on-photocopied-scans)) a Marathi scan with spread ink
+whose व is read as व; the reasons for the set-up are in [ADR
 0018](adr/0018-functional-end-to-end-tests-with-playwright.md). They cover what neither the Vitest suite (jsdom, a
 mocked `fetch`, an in-memory `BroadcastChannel`) nor the backend's `TestClient` tests can see: the real cookies
 (HttpOnly, `SameSite=Strict`, `vd_accounts` with `Path=/api`) and CSRF header in a browser, messages between real tabs,
@@ -808,11 +848,12 @@ Practical notes:
 
 - The full backend suite takes several minutes (about 17 minutes was measured on a busy Windows development
   machine). Use `-k` or a module path while iterating.
-- Without Tesseract, the seven real-OCR tests are skipped (the Hungarian invoice scan, the fragmented Marathi text
-  layer, the Shree-Lipi text layer of a Marathi proof page, the three Hindi/Marathi OCR proof pages and the OCR
+- Without Tesseract, the eight real-OCR tests are skipped (the Hungarian invoice scan, the fragmented Marathi text
+  layer, the Shree-Lipi text layer of a Marathi proof page, the four Hindi/Marathi OCR proof pages and the OCR
   self-test). CI installs Tesseract with `hun`, `eng`, `hin` and `mar` as in the Docker image (for `hin` the
-  pinned `tessdata_best` `script/Devanagari` model, [§3.3](#33-real-tesseract-tests-and-the-ocr-proof)), so all
-  seven run there.
+  pinned `tessdata_best` `script/Devanagari` model, [§3.3](#33-real-tesseract-tests-and-the-ocr-proof)), so they
+  run there, except `mr_inkspread`, which needs the cross-check model `mar_best` that only the image has so far
+  ([FU-66](follow-ups.md#fu-66-the-marathi-cross-check-model-and-the-journey-count-in-ci)).
 - Without LibreOffice, the real-LibreOffice test of the PDF export is skipped
   ([§3.4](#34-the-real-libreoffice-test-of-the-pdf-export)); CI installs no LibreOffice, so it is skipped there too.
 - Tests never need network access or an API key.
@@ -861,7 +902,7 @@ flowchart LR
 | **backend-postgres** (`Backend (full suite on PostgreSQL)`, 30 min; pushes to `main` and manual runs only) | Ubuntu + `postgres:17-alpine` service | `pip install -e ".[dev]"`; the whole pytest suite with `VERDICTUM_TEST_DATABASE_URL` set (no Tesseract installed here, so the seven real-OCR tests are skipped; with the SQLite-only golden comparison of digit-free search results that makes 8 skips) |
 | **samples** (`Sample documents`, 15 min) | Ubuntu | `pip install -r samples/source/requirements.txt`; `pytest samples/source/tests` with `VERDICTUM_SAMPLES_STRICT=1` (missing tooling fails the job instead of skipping the tests) |
 | **frontend** (`Frontend`, 20 min) | Ubuntu, Node 24 | `npm ci --ignore-scripts`; lint; typecheck; unit tests; production build; `npm audit --audit-level=high --omit=dev` |
-| **docker** (`Container images`, 40 min; needs `backend` and `frontend`) | Ubuntu + Buildx | `docker compose --env-file .env.example config`; build the backend image; check that its `tesseract --list-langs` lists `hun`, `eng`, `hin` and `mar`, then run `python -m verdictum.ocr_selftest --fixtures /fixtures` in it (no network, read-only root, tmpfs `/tmp`, no capabilities; `samples/ocr-smoke` mounted read-only; the sanity gates and, since phase 4, the manifest thresholds: gate CER at most 0.03 on `hi_clean` and `mr_clean`, the required tokens of `mr_clean`); build the web image (both with the GitHub Actions cache); Trivy scan of both images (fail on fixable CRITICAL; secret-scan allow-list in `.github/trivy-secret.yaml`); **compose smoke test** in production mode with freshly generated secrets: start the stack, wait for `/api/ready` through Caddy on port 8080, assert the CSP header, `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, no `Server` header, and that `migrate` exited with code 0; dump logs and tear down with `down -v` |
+| **docker** (`Container images`, 40 min; needs `backend` and `frontend`) | Ubuntu + Buildx | `docker compose --env-file .env.example config`; build the backend image; check that its `tesseract --list-langs` lists `hun`, `eng`, `hin` and `mar` (the image build itself fails without `mar_best`), then run `python -m verdictum.ocr_selftest --fixtures /fixtures` in it (no network, read-only root, tmpfs `/tmp`, no capabilities; `samples/ocr-smoke` mounted read-only; the sanity gates and, since phase 4, the manifest thresholds: gate CER at most 0.03 on `hi_clean` and `mr_clean`, the required tokens of `mr_clean`, and since 2026-12-11 gate CER at most 0.04 and the six tokens of `mr_inkspread`, read with the Marathi cross-check); build the web image (both with the GitHub Actions cache); Trivy scan of both images (fail on fixable CRITICAL; secret-scan allow-list in `.github/trivy-secret.yaml`); **compose smoke test** in production mode with freshly generated secrets: start the stack, wait for `/api/ready` through Caddy on port 8080, assert the CSP header, `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, no `Server` header, and that `migrate` exited with code 0; dump logs and tear down with `down -v` |
 
 **Browser journeys.** A second workflow, `.github/workflows/browser-journeys.yml` (*Browser journeys*, since
 2026-11-05; the product owner's choice "Weekly and by hand please",
@@ -872,7 +913,7 @@ test/playwright", [USER_DECISIONS.md](design/indic/USER_DECISIONS.md); the same 
 request that touches only `docs/` or top-level `*.md` files does not run it), weekly on Monday at 03:17 UTC on
 `main`, and on manual dispatch (*Run workflow* on any branch, or `gh workflow run browser-journeys.yml`); not on
 pushes to `main`, whose pull request ran it on the same code. Until 2026-11-17 it ran on a pull request only when
-that changed the workflow file. A run of the 50 journeys and the five key screens takes about 19 minutes, so each
+that changed the workflow file. A run of the 51 journeys and the five key screens takes about 19 minutes, so each
 code pull request costs about 19 more GitHub Actions minutes. Firefox and WebKit do not run
 there (the owner's answer "13a" of 2026-11-05). Since pull request #62 the stack runs with
 `VERDICTUM_RATE_LIMIT_ENABLED=false` (the journeys make a fresh user each, the owner's answer "6b") and the job sets
@@ -1014,7 +1055,7 @@ follow-up work, including test work, is in [follow-ups.md](follow-ups.md).
 | Hungarian legal content not reviewed by a lawyer | Templates and demo fixtures are fictional and unreviewed | Review by a Hungarian lawyer |
 | Indian legal content not reviewed by an advocate | The India prompts, the 25 starter templates (the sixteen court papers for the Debts Recovery Tribunal of 2026-12-11 included), the taxonomy and the Indian demo fixtures are unreviewed; their statutory references carry "verify" tags, and the Hindi and Marathi texts are machine-written | Review by an Indian advocate (a Maharashtra advocate for the Marathi complaint) before any non-demo use |
 | No native-speaker review of Hindi and Marathi | The Hindi and Marathi UI bundles are machine translations (shown with the *MT* badge), and the word lists behind Devanagari search, chunking and the negation guard (`backend/verdictum/text/lexicon.py`) were written without a native speaker. Devanagari search (the `simple` configuration with a light stemmer) has not been evaluated on real queries | Native-speaker review per language before a client demo in India ([Translations](translations.md)); a search evaluation with native speakers |
-| No OCR benchmark on real scans | The OCR proof, the threshold sweep and the demo memo are synthetic renders of fictional text in one font ([§3.3](#33-real-tesseract-tests-and-the-ocr-proof)); stamps, handwriting, photocopies, phone photos and other fonts are unmeasured. The Hindi/Marathi threshold 83 (confirmed by the product owner on 2026-10-27) rests on that synthetic sweep, and mean confidence misses some poor readings (8 of 68 in the sweep, dropped lines among them). The sweep used the Debian `hin` model; the Devanagari model that reads Hindi since 2026-11-03 was checked on only 16 degraded renders of one page | A corpus of anonymised real Hindi and Marathi scans with ground truth; run the self-test and the sweep on it |
+| No OCR benchmark on real scans | The OCR proof, the threshold sweep and the demo memo are synthetic renders of fictional text in one font ([§3.3](#33-real-tesseract-tests-and-the-ocr-proof)); stamps, handwriting, phone photos and other fonts are unmeasured. Since 2026-12-11 Marathi OCR was measured locally on 15 real pages of one pilot user (159 lines of 5 pages corrected by hand, not in the repository; [OB-33](open-bugs.md#ob-33-marathi-ocr-reads-the-letter-va-as-ba-on-photocopied-scans)), not on a corpus, and Hindi scans not at all. The Hindi/Marathi threshold 83 (confirmed by the product owner on 2026-10-27) rests on that synthetic sweep, and mean confidence misses some poor readings (8 of 68 in the sweep, dropped lines among them). The sweep used the Debian `hin` model; the Devanagari model that reads Hindi since 2026-11-03 was checked on only 16 degraded renders of one page | A corpus of anonymised real Hindi and Marathi scans with ground truth; run the self-test and the sweep on it |
 | Token estimate for Devanagari not calibrated | The context budget counts one token per Devanagari code point (and `ceil(len / 3)` for Latin text). The estimate is conservative, so a large Hindi or Marathi case may be truncated earlier than needed | Count the tokens of the Indian demo case with the token-counting API (needs an API key and the product owner's go-ahead) and adjust `estimate_tokens` |
 | Fragmented text layers stay fragmented without Tesseract | On a deployment without Tesseract (or with `VERDICTUM_OCR_ENGINE=none`), a fragmented or legacy-font Hindi or Marathi text layer is kept and only flagged `text_layer_suspect`, which hurts search and quoting on those pages; a re-read below the threshold also keeps the layer | Run the Docker image, which has Tesseract; a join heuristic for split clusters could be evaluated on real PDFs |
 | No real Shree-Lipi PDF yet | The Shree-Lipi check is calibrated on synthetic Shree-Dev-0714 encodings of the sample sentences (the fixture encoder holds only the codes they use); other Shree-Lipi fonts and real files may differ | Add a PDF typed with a real Shree-Lipi font by a Maharashtra office as a test fixture, with fictional (or fully anonymised) content |
@@ -1041,8 +1082,9 @@ follow-up work, including test work, is in [follow-ups.md](follow-ups.md).
 - Use `frozen_time` instead of `sleep` for anything time-dependent.
 - A test that needs a real Tesseract must skip itself when the binary or a model is missing
   (`shutil.which("tesseract")`, `pytesseract.get_languages()`), as the tests of
-  [§3.3](#33-real-tesseract-tests-and-the-ocr-proof) do; the CI `backend` job installs all four models, so it runs
-  there.
+  [§3.3](#33-real-tesseract-tests-and-the-ocr-proof) do; the CI `backend` job installs `hun`, `eng`, `hin` and `mar`
+  (not yet `mar_best`, [FU-66](follow-ups.md#fu-66-the-marathi-cross-check-model-and-the-journey-count-in-ci)), so it
+  runs there.
 - Keep the Hungarian behaviour pinned when changing shared code: the Hungarian prompt files are checked against
   SHA-256 digests (`test_ai_prompts.py::test_hungarian_prompt_files_are_unchanged`), and the golden snapshots in
   `backend/tests/golden/` hold the Hungarian demo outputs and the search results of queries without Devanagari

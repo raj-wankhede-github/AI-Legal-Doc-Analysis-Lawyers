@@ -210,8 +210,9 @@ so a container started from the image without compose is in production mode too.
 | `VERDICTUM_AI_BATCH_ENABLED` | `true` | `true` | Whether a firm administrator may switch batch drafting on: draft generation through the Message Batches API at half price, results within 24 hours ([AI costs §5.6](ai-costs.md#56-batch-drafting)) | `true`, `false`. `false` stops new batches (a batch already submitted is still collected) and the firm setting cannot be switched on. Never available with `bedrock`; the demo provider simulates batches |
 | `VERDICTUM_AI_BATCH_POLL_SECONDS` | `60` | `60` | How often a draft job that waits for its batch checks it | 5 to 3600 seconds; the job holds no worker or lock while it waits |
 | `VERDICTUM_BEDROCK_REGION` | `eu-central-1` | `eu-central-1` | AWS region of the Bedrock client | Any Bedrock region that offers the model |
-| `VERDICTUM_OCR_ENGINE` | `tesseract` | `tesseract` | OCR engine for image-only PDF pages | `tesseract`, `none`. The backend image contains Tesseract with `hun`, `eng`, `hin` and `mar` |
+| `VERDICTUM_OCR_ENGINE` | `tesseract` | `tesseract` | OCR engine for image-only PDF pages | `tesseract`, `none`. The backend image contains Tesseract with `hun`, `eng`, `hin` and `mar`, and `mar_best` for the Marathi cross-check |
 | `VERDICTUM_OCR_LANGUAGES` | `hun+eng+hin+mar` | `hun+eng+hin+mar` | Tesseract model allow-list (upper bound) | Validated; an invalid value falls back to `hun+eng` with a warning. Each document is OCR'd only with its language's models: hu `hun+eng`, en `eng`, hi `hin+eng`, mr `mar+eng`. A language whose main model is not in the list gets no Tesseract (warning `ocr_language_unavailable`); an allowed but uninstalled model is logged at worker start (`ocr.language_pack_missing`). See [§5.9](#59-ocr-languages-and-language-packs) |
+| `VERDICTUM_OCR_CROSS_CHECK` | `true` | `true` | A second Tesseract reading of scanned Marathi pages with the `tessdata_best` model (`mar_best`, in the image) that corrects one letter confusion of the main model: व read as ब. Nothing else of the second reading is used ([§5.9](#59-ocr-languages-and-language-packs)) | `true`, `false`. About one more Tesseract run per scanned Marathi page; where `mar_best` is not installed the check is skipped with a warning (`ocr.language_pack_missing` at worker start) |
 | `VERDICTUM_OCR_VISION_FALLBACK` | `false` | `false` | Deployment switch: send unreadable or low-confidence page images to Claude vision | Only for firms whose own switch (Admin → Settings) is on as well; new India-profile firms start with it off ([§8.1](#81-scanned-hindi-and-marathi-documents-and-the-vision-fallback)). Sends page images to the AI provider; with the demo provider the reading is simulated (a fixed demo text per language, cost $0, no image sent; a test aid since 2026-11-12) |
 | `VERDICTUM_USD_INR_RATE` | `95.95` | `95.95` | Fixed rupees per US$ for the English, Hindi and Marathi interface, which show costs and budgets in rupees (the Hungarian one keeps US$) | > 0 and ≤ 1000, at most 4 decimals. Default: 95.95 rupees per US$, the last USD/INR quote found on 2026-10-28 (dated 2026-09-16) (verify); set the rate you want to show. Display only: costs and budgets stay stored, billed and exported (CSV) in US$, and `GET /api/meta` passes the rate to the SPA. Below 100 a budget typed in whole rupees reads back exactly as typed |
 | `VERDICTUM_SMTP_HOST` | empty | empty | Mail server for outgoing e-mail; empty turns e-mail off ([§5.10](#510-outgoing-e-mail-smtp)) | Host name or IP address, no scheme or path. Today the AI budget alerts to firm administrators and the batch-draft e-mails to lawyers use it; invitation links are still copied by hand |
@@ -334,8 +335,8 @@ after go-live.
 
 ### 5.9 OCR languages and language packs
 
-The backend image installs Tesseract 5.3.0 with four models, `hun`, `eng`, `hin` and `mar` (Apache-2.0; see
-[Third-party components §9](third-party.md#9-container-images-and-system-packages)):
+The backend image installs Tesseract 5.3.0 with five models, `hun`, `eng`, `hin`, `mar` and `mar_best` (Apache-2.0;
+see [Third-party components §9](third-party.md#9-container-images-and-system-packages)):
 
 - `hun`, `eng` and `mar` are the Debian language packages `tesseract-ocr-hun`, `-eng` and `-mar` (version
   1:4.1.0-2, the tessdata "fast" models).
@@ -345,10 +346,14 @@ The backend image installs Tesseract 5.3.0 with four models, `hun`, `eng`, `hin`
   (`e12c65a915945e4c28e237a9b52bc4a8f39a0cec`) with `ADD --checksum` (SHA-256
   `7ffe34c3cf6d512d2713a83c1f7ca580ae19e2e17d2b71c3f70e225652f907ce`) and checks it again with `sha256sum -c`
   after the packages are installed. Nothing is downloaded at runtime.
+- `mar_best` is the `tessdata_best` `mar` model of the same commit, saved as `mar_best.traineddata` (since
+  2026-12-11, [OB-33](open-bugs.md#ob-33-marathi-ocr-reads-the-letter-va-as-ba-on-photocopied-scans)), added and checked
+  the same way (SHA-256 `799405456528ffd688bc8173ea9179c0646120436ac35099dccb175c4c70f652`). It does not read Marathi
+  pages on its own: it is the second reading of the Marathi cross-check (below).
 
-The Hindi and Marathi models add about 30.7 MB to the image (`hin.traineddata` 28,561,664 bytes,
-`mar.traineddata` 2,118,233 bytes). The image build fails when `tesseract --list-langs` lacks one of the four, and
-CI checks the list again in the built image.
+The Hindi and Marathi models add about 44.1 MB to the image (`hin.traineddata` 28,561,664 bytes,
+`mar.traineddata` 2,118,233 bytes, `mar_best.traineddata` 13,437,670 bytes). The image build fails when
+`tesseract --list-langs` lacks one of the five, and CI checks the list again in the built image.
 
 `VERDICTUM_OCR_LANGUAGES` is an allow-list (an upper bound), not the language of a document:
 
@@ -360,6 +365,14 @@ CI checks the list again in the built image.
   ([§8.1](#81-scanned-hindi-and-marathi-documents-and-the-vision-fallback)). Text-layer PDFs and DOCX files need no
   OCR model.
 - A value that is not a `+`-separated list of model names falls back to `hun+eng`, with a warning in the log.
+- **The Marathi cross-check** (`VERDICTUM_OCR_CROSS_CHECK`, on by default): a scanned Marathi page whose reading
+  holds a ब is read a second time with `mar_best+eng`, and a ब whose aligned letter in that reading is व becomes व.
+  Nothing else of the second reading is used; Hungarian, English and Hindi pages are read once. The Debian model
+  reads व as ब where spread ink or blur fills in its loop (photocopies, faxes, blurred scans of about 150 DPI). The
+  cost is one more Tesseract run per such page (about 1.5 to 2.2 s in the image). The check follows the allow-list:
+  it runs only where `mar` is allowed. Where `mar_best` is not installed, the worker lists it in
+  `ocr.language_pack_missing` at start-up and Marathi pages are read once, with a warning in the log; set
+  `VERDICTUM_OCR_CROSS_CHECK=false` to read them once without it.
 - `GET /api/meta` reports the content languages whose scans this deployment can read (`ocr_content_languages`,
   derived from the allow-list); the upload dialog shows a hint for the others.
 
@@ -369,8 +382,10 @@ does not stop ingestion: Tesseract 5.3.0 then reads the page with `eng` alone, w
 gives unusable Latin text with a low confidence. The worker logs `ocr.language_pack_missing` at start-up, and the
 OCR self-test catches it ([Operations §3.1](operations.md#31-ocr-language-packs-and-the-self-test)).
 
-The larger `tessdata_best` models were measured on the OCR proof pages and not adopted: they were not better on the
-clean pages, 1.3 to 1.6 times slower and about 33 MB larger ([Testing](testing.md)).
+The larger `tessdata_best` models were measured on the OCR proof pages and not adopted as the main readers: they
+were not better on the clean pages, 1.3 to 1.6 times slower and about 33 MB larger ([Testing](testing.md)). Only the
+Marathi one is in the image, for the cross-check (it reads व better and the other letters worse,
+[Testing §3.3](testing.md#33-real-tesseract-tests-and-the-ocr-proof)).
 
 ### 5.10 Outgoing e-mail (SMTP)
 
@@ -703,15 +718,18 @@ active provider, model and whether demo mode is on.
 
 ### 8.1 Scanned Hindi and Marathi documents and the vision fallback
 
-Tesseract reads Marathi scans with the Debian "fast" model and Hindi scans with the `tessdata_best`
-`script/Devanagari` model ([§5.9](#59-ocr-languages-and-language-packs)). On the synthetic OCR proof pages of
+Tesseract reads Marathi scans with the Debian "fast" model, cross-checked for व read as ब by the `tessdata_best`
+`mar` model, and Hindi scans with the `tessdata_best` `script/Devanagari` model
+([§5.9](#59-ocr-languages-and-language-packs)). On the synthetic OCR proof pages of
 `samples/ocr-smoke` it reached a character error rate of 0.58 % (Hindi), 0.15 % (Marathi) and 0.61 % (a degraded
 Marathi page). On renders of the clean pages degraded further (low resolution, skew, blur, grain, JPEG artefacts),
 read with the Debian models, 68 of 220 readings were worse than 5 %, and the page confidence did not separate them
-cleanly from the good ones. Real Indian scans have not been measured yet. A Hindi or Marathi page
-whose mean confidence is below 83 (calibrated on 2026-10-27 and confirmed by the product owner; 60 for
-Hungarian and English) gets the warning `ocr_low_confidence`. In that measurement the threshold flagged 60 of the 68
-poor readings and none of the 152 good ones ([Testing](testing.md)).
+cleanly from the good ones. Real Marathi court scans of one pilot user were measured locally on 2026-12-11 (15
+pages, not in the repository): character error rate 3.02 %, 2.91 % with the cross-check
+([OB-33](open-bugs.md#ob-33-marathi-ocr-reads-the-letter-va-as-ba-on-photocopied-scans)); real Hindi scans have not been
+measured yet. A Hindi or Marathi page whose mean confidence is below 83 (calibrated on 2026-10-27 and confirmed by the
+product owner; 60 for Hungarian and English) gets the warning `ocr_low_confidence`. In that measurement the threshold
+flagged 60 of the 68 poor readings and none of the 152 good ones ([Testing](testing.md)).
 
 **Recommendation.** For a firm that works with poor scans in Hindi or Marathi (old certified copies, photocopied bank
 memos, phone photos), switch the vision fallback on, once the firm has decided that page images may go to the AI
@@ -952,4 +970,4 @@ Deployment-specific items; the security checklist is in
 | `backups/` not in `.gitignore` | Backups written into the repository folder could be committed by mistake | Use a `VERDICTUM_BACKUP_DIR` outside the repository; add `backups/` to `.gitignore` |
 | Trivy image scanning runs only in CI | New critical CVEs in base images can appear between builds | Rebuild regularly; Dependabot proposes base-image updates |
 | Hindi and Marathi OCR measured on synthetic pages only | Accuracy on real Indian scans (stamps, handwriting, poor photocopies) is unknown, and the confidence threshold does not catch every poor reading | Measure on real scans; switch the vision fallback on for firms with poor scans ([§8.1](#81-scanned-hindi-and-marathi-documents-and-the-vision-fallback)) |
-| A missing Tesseract model does not fail ingestion | Outside the image, a Hindi or Marathi scan is read with `eng` alone and stored as low-confidence Latin text | The image build and CI check the four models; the worker logs `ocr.language_pack_missing`; run the OCR self-test ([Operations §3.1](operations.md#31-ocr-language-packs-and-the-self-test)) |
+| A missing Tesseract model does not fail ingestion | Outside the image, a Hindi or Marathi scan is read with `eng` alone and stored as low-confidence Latin text | The image build and CI check the models (five in the image); the worker logs `ocr.language_pack_missing`; run the OCR self-test ([Operations §3.1](operations.md#31-ocr-language-packs-and-the-self-test)) |

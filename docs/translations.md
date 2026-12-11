@@ -558,6 +558,18 @@ demo stack with `VERDICTUM_OCR_VISION_FALLBACK=true`, never in the interface bun
 checks their marker, their sentence ends and that ingestion stores them unchanged, and
 `backend/tests/test_ingestion_pipeline.py` that each is detected as its own language (no `language_mismatch`).
 
+**Texts outside the interface bundles: the Marathi lines of the OCR proof page `mr_inkspread`.** The fourth OCR proof
+page (2026-12-11, [OB-33](open-bugs.md#ob-33-marathi-ocr-reads-the-letter-va-as-ba-on-photocopied-scans)) prints 14
+Marathi lines of its own, `MR_VA_LINES` of `samples/source/in/ocr_smoke_sources.py`, then the fictional-sample notice of
+the other Marathi proof pages: a hearing summary of a fictional recovery case, a heading and 13 sentences full of व
+(common words such as किंवा, पावती, नवीन, विभाग and सुनावणी) with a few real ब (जबाब, थकबाकी, बोजा, बँक) that must stay
+ब. They are test input that no user sees, rendered into `samples/ocr-smoke/mr_inkspread.pdf` and written to its ground
+truth; they are machine-written, **native review pending** (**verify** the wording and the legal terms, for example
+न्यायाधिकरण, तहकूब and विलंब माफी); the sentences end with the full stop, never the danda. Changing a line changes the
+page and its ground truth: the generator then writes phase-1 values for it, and its gates must be measured again in the
+api image ([samples/ocr-smoke/README.md](../samples/ocr-smoke/README.md)). Browser journey 52 and the self-test look for
+पावती, वाहनाची and सुनावणीचे (read with व) and जबाब, थकबाकी and बोजा (read with ब).
+
 **Texts outside the interface bundles: the Word export of analysis runs and of questions and answers.** The headings and
 labels of these exports (2026-11-16, FU-34) are written in the language of the result, from
 `backend/verdictum/services/docx_export_results.py` (`RESULT_LABELS`, one `ResultLabels` per language). They are the

@@ -5,7 +5,8 @@
 - **Amended:** 2026-10-20, OCR language per document, allow-list, per-language thresholds,
   [ADR 0015](0015-legal-profiles-and-per-document-content-language.md)
   ([amendment](#amendment-2026-10-20-adr-0015)); 2026-11-03, the Hindi model
-  ([amendment](#amendment-2026-11-03-the-hindi-model-ob-1))
+  ([amendment](#amendment-2026-11-03-the-hindi-model-ob-1)); 2026-12-11, a second Marathi reading for व read as ब
+  ([amendment](#amendment-2026-12-11-the-marathi-cross-check-ob-33))
 
 ## Context
 
@@ -134,6 +135,33 @@ This section records a later change to the image bullet of the amendment above, 
 - **Proof.** The OCR self-test now also enforces the tokens of the Hindi proof page. Details and measurements:
   [open-bugs.md OB-1](../open-bugs.md#ob-1-hindi-ocr-proof-page-misreads-the-cheque-number),
   [testing.md §3.3](../testing.md#33-real-tesseract-tests-and-the-ocr-proof).
+
+## Amendment (2026-12-11): the Marathi cross-check (OB-33)
+
+This section adds a step for Marathi pages; the amendments above stay as written.
+
+- **Problem.** The Debian "fast" `mar` model reads व as ब where spread ink or blur fills in the loop of व
+  (photocopies, faxes, blurred scans). On real Marathi court scans of a pilot user, read locally and not in the
+  repository, it read 13 of 152 व as ब on the lines corrected by hand.
+- **Decision.** The image adds the `tessdata_best` `mar` model as `mar_best.traineddata`, pinned like the Hindi model
+  (same commit, `ADD --checksum`, checked again with `sha256sum -c`; about 13.4 MB). A scanned Marathi page whose
+  main reading holds a ब is read a second time with `mar_best+eng`; the two readings are aligned, and a ब whose
+  aligned letter in the second reading is व becomes व. Nothing else of the second reading is used: the text, its
+  lines and its confidence, and so the threshold and the vision fallback, stay those of the main reading. The pairs
+  a language may correct are code (`OCR_CROSS_CHECKS` in `languages.py`; Marathi only, ब → व only); the setting
+  `VERDICTUM_OCR_CROSS_CHECK` (on by default) turns it off. Without `mar_best` the check is skipped with a warning
+  and the worker lists the model in `ocr.language_pack_missing`.
+- **Why not another model.** On the corrected lines the fast model had the lowest character error rate of the
+  programs that fit the image (3.02 %; `tessdata_best` `mar` 3.93 %); the better Surya (2.78 %) takes about
+  4 minutes a page on a laptop and its weights' licence restricts commercial use. So the fast model stays the main
+  reading and `tessdata_best` only decides ब against व: it corrected 10 of the 13 and changed none of 88 real ब
+  (3.02 % → 2.91 %), at one more Tesseract run per page with a ब (1.5 to 2.2 s per Marathi proof page in the image).
+  A correction from a Marathi word list was tried and dropped: it turned real ब into व.
+- **Proof.** A fourth fictional OCR proof page, `samples/ocr-smoke/mr_inkspread.pdf` (spread ink, 200 DPI), whose
+  three व words are enforced by the self-test, and browser journey 52. Details:
+  [open-bugs.md OB-33](../open-bugs.md#ob-33-marathi-ocr-reads-the-letter-va-as-ba-on-photocopied-scans),
+  [testing.md §3.3](../testing.md#33-real-tesseract-tests-and-the-ocr-proof),
+  [USER_DECISIONS.md](../design/indic/USER_DECISIONS.md#marathi-ocr-va-read-as-ba-2026-12-11).
 
 ## References
 

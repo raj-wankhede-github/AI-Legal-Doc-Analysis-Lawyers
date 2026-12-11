@@ -514,7 +514,8 @@ The documents tab is `features/documents/DocumentsTab.tsx`. The viewer is
 - Scanned pages are OCR-processed and get an **OCR** badge.
 - Warnings are shown under the file name:
   - *Szövegfelismerés nem érhető el*: OCR is not installed. This happens on a developer machine
-    without Tesseract; the Docker image includes Tesseract (`hun`, `eng`, `hin`, `mar`).
+    without Tesseract; the Docker image includes Tesseract (`hun`, `eng`, `hin`, `mar`, and `mar_best`, which
+    corrects व read as ब on Marathi scans).
   - *Bizonytalan szövegfelismerés*: OCR confidence is low (below 60; for Hindi and Marathi below 83).
   - *Az OCR-nyelv nem érhető el* (OCR language not available): the deployment has no Tesseract model for the
     document's language, so scanned pages have no text.
@@ -1191,7 +1192,8 @@ what changes is the content they work with. The Indian demo firm's screenshots a
 [`images/screenshots-in/`](images/screenshots-in/).
 
 - **Languages.** Documents are in English, Hindi or Marathi, chosen per document (§8.6). Tesseract reads
-  scans with `eng`, `hin+eng` or `mar+eng`, and Hindi and Marathi PDF pages are labelled *पृष्ठ 3*. Analyses and
+  scans with `eng`, `hin+eng` or `mar+eng` (Marathi scans also with `mar_best`, which only decides ब against व),
+  and Hindi and Marathi PDF pages are labelled *पृष्ठ 3*. Analyses and
   answers are written in the case's language, drafts in the template's language, and the Word export follows
   the draft's language. The offline demo provider writes analyses in English whatever the case language.
 - **Hindi and Marathi text.** Search folds Devanagari spelling variants and digits and matches light word
@@ -1235,7 +1237,7 @@ product owner on 2026-10-27, rests on generated proof pages).
 | Drafting | Firm templates (AI and fixed sections); section-by-section generation; review flags; manual versions with optimistic locking; AI revision; word diff; status workflow; DOCX export. | Firm letterhead DOCX styles; tables; clause library; collaborative comments and real-time co-editing; a "regenerate" action for failed drafts; PDF export. |
 | AI platform | A provider abstraction with three options: Anthropic API, AWS Bedrock (EU region `eu-central-1` by default; unit-tested, not yet run against AWS) and an offline demo. Effort settings, prompt caching, refusal fallback (Anthropic API only), cost tracking, monthly budget. | Live evaluation suite on representative Hungarian and Indian cases; price configuration without code; streaming answers to the screen (long outputs are streamed on the server since 2026-11-02); per-case budgets. |
 | Operations | Docker Compose stack (PostgreSQL 17, Caddy TLS, API, worker, migrations), backup script, CI with security scanners, Dependabot. A one-command demo seed (compose `seed` service, `make seed`) with fictional firms, users and the sample case. | Managed-cloud reference deployment; monitoring dashboards and alerting; configurable data retention; data-subject export tooling. |
-| Assurance | About 2,270 backend tests, about 900 frontend tests, PostgreSQL RLS and migration tests, sample-document tests, a Hindi and Marathi OCR self-test in the built image, 50 functional Playwright journeys in a browser (in CI on every code pull request and weekly), with axe-core accessibility checks and phone widths. | The Playwright journeys in Safari, visual comparison of key screens; an independent penetration test; review of templates and prompts by a Hungarian lawyer and by an Indian advocate. |
+| Assurance | About 2,270 backend tests, about 900 frontend tests, PostgreSQL RLS and migration tests, sample-document tests, a Hindi and Marathi OCR self-test in the built image, 51 functional Playwright journeys in a browser (in CI on every code pull request and weekly), with axe-core accessibility checks and phone widths. | The Playwright journeys in Safari, visual comparison of key screens; an independent penetration test; review of templates and prompts by a Hungarian lawyer and by an Indian advocate. |
 
 Section 10 of [requirements-traceability.md](requirements-traceability.md) gives the full,
 itemised list of what is not yet implemented.

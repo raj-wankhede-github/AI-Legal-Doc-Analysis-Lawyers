@@ -58,14 +58,15 @@ of 2026-11-16 in [USER_DECISIONS.md](design/indic/USER_DECISIONS.md)), and FU-49
 FU-50 and FU-51 the same day at the owner's answers on the calendar subscription link and on the reminders, and FU-52 on
 2026-11-17 in the work on FU-47, and FU-55 to FU-65 on 2026-12-10 and 2026-12-11 in the work on the court papers of a
 practice before the Debts Recovery Tribunal (FU-53 and FU-54 belong to the work on local models, in another pull
-request). FU-4 to FU-7 and FU-10 were done on 2026-11-02 (pull request #43), FU-11 to FU-16 the
-same day (pull request #44), FU-17 to FU-19 too (pull request #46), FU-8 on 2026-11-03 for drafting only and FU-20 the
-same day (pull request #53), FU-21 and FU-22 on 2026-11-04 (pull request #57), FU-24 on 2026-11-05 (pull request #60),
-FU-23 the same day (pull request #61) and FU-25 to FU-27 and FU-29 to FU-32 on 2026-11-12 (pull request #65), FU-33 on
-2026-11-13 (pull request #66) and FU-34 to FU-46 and FU-48 on 2026-11-16 (pull request #71), FU-49 the same day (pull
-request #72) and FU-50 and FU-51 the next day (pull request #75), FU-47 the same day (pull request #78); they are under
-"Done". The part of FU-28 that needs no Mac was done on 2026-11-13 (pull request #65); FU-28 stays open for Safari on
-macOS.
+request), and FU-66 on 2026-12-11 in the fix of
+[OB-33](open-bugs.md#ob-33-marathi-ocr-reads-the-letter-va-as-ba-on-photocopied-scans). FU-4 to FU-7 and FU-10 were done
+on 2026-11-02 (pull request #43), FU-11 to FU-16 the same day (pull request #44), FU-17 to FU-19 too (pull request #46),
+FU-8 on 2026-11-03 for drafting only and FU-20 the same day (pull request #53), FU-21 and FU-22 on 2026-11-04 (pull
+request #57), FU-24 on 2026-11-05 (pull request #60), FU-23 the same day (pull request #61) and FU-25 to FU-27 and FU-29
+to FU-32 on 2026-11-12 (pull request #65), FU-33 on 2026-11-13 (pull request #66) and FU-34 to FU-46 and FU-48 on
+2026-11-16 (pull request #71), FU-49 the same day (pull request #72) and FU-50 and FU-51 the next day (pull request
+#75), FU-47 the same day (pull request #78); they are under "Done". The part of FU-28 that needs no Mac was done on
+2026-11-13 (pull request #65); FU-28 stays open for Safari on macOS.
 
 ### FU-3: Check Sonnet 5.5 and Haiku 5.5 per feature before a firm moves off Opus 5.5
 
@@ -379,6 +380,44 @@ macOS.
 - **Size:** Small.
 - **How to check it once done:** a docket and a Vakil Patra drafted on a case without documents, in the tests.
 - **Where it is referenced:** this entry.
+
+### FU-66: The Marathi cross-check model and the journey count in CI
+
+- **Status:** Open.
+- **Raised:** 2026-12-11, in the fix of
+  [OB-33](open-bugs.md#ob-33-marathi-ocr-reads-the-letter-va-as-ba-on-photocopied-scans) (the Marathi OCR
+  cross-check). A fix pull request must not change `.github/` (CLAUDE.md), so it left both changes, as FU-45 left
+  [FU-49](#fu-49-name-the-journey-count-of-the-ci-workflow-after-journey-51).
+- **Area:** CI (`.github/workflows/ci.yml`, `.github/workflows/browser-journeys.yml`).
+- **Priority:** Low (the container job's self-test already reads all four OCR proof pages with `mar_best`; the
+  journeys workflow runs every journey whatever it says).
+- **Today:**
+  * the `backend` job installs Ubuntu's `hun`, `eng`, `hin` and `mar` models and the pinned Hindi model over Ubuntu's
+    `hin`, but not `mar_best`. So `test_real_tesseract_passes_the_self_test` (`backend/tests/test_ocr_selftest.py`)
+    reads only the three older proof pages there, with the cross-check off, and
+    `test_real_tesseract_reads_devanagari_scans` (`backend/tests/test_ingestion_extract.py`) skips its
+    `mr_inkspread` case; the fourth page, `mr_inkspread.pdf`, needs `mar_best` and is read in the api image by the
+    `docker` job's OCR self-test;
+  * `browser-journeys.yml` says 50 journeys and 52 tests (its header and the name of its journeys step); since
+    journey 52 there are 51 journeys and 53 tests.
+- **Why it matters:** the real-Tesseract test of the backend job would check the cross-check outside the image too,
+  and the Actions page would show the right count.
+- **Proposal:** in one small pull request, with the product owner's OK: in the step *Install OCR engine (…)* of the
+  `backend` job, download `mar.traineddata` of tessdata_best commit `e12c65a915945e4c28e237a9b52bc4a8f39a0cec` (SHA-256
+  `799405456528ffd688bc8173ea9179c0646120436ac35099dccb175c4c70f652`), check it, install it as
+  `mar_best.traineddata` in the same `tessdata` folder (with `sudo install -m 0644`, as for the Hindi model) and
+  check it again; update the step's name and
+  `test_ci_installs_the_models_and_runs_the_self_test_in_the_built_image`. In `browser-journeys.yml`, say 51 journeys
+  and 53 tests.
+- **Size:** Small.
+- **How to check it once done:** the CI `backend` job runs `test_real_tesseract_passes_the_self_test` over all four
+  proof pages (its output lists `mr_inkspread.pdf`) and no longer skips the `mr_inkspread` case of
+  `test_real_tesseract_reads_devanagari_scans`; `grep -n "journeys" .github/workflows/browser-journeys.yml`
+  names 51 journeys and 53 tests.
+- **Where it is referenced:**
+  [open-bugs.md OB-33](open-bugs.md#ob-33-marathi-ocr-reads-the-letter-va-as-ba-on-photocopied-scans),
+  [testing.md §3.3, §9 and §14](testing.md#33-real-tesseract-tests-and-the-ocr-proof),
+  [requirements-traceability.md NF-25](requirements-traceability.md), [../README.md](../README.md) (CI).
 
 ## Done
 

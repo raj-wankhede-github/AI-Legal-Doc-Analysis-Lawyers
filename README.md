@@ -289,7 +289,7 @@ independent penetration test. Before production use, work through the
 | Static and security checks | ruff, mypy `--strict`, eslint, `tsc`, bandit, pip-audit | Clean; bandit has no findings and pip-audit reports no known vulnerabilities |
 | Docker stack | Production-mode compose stack with Caddy, PostgreSQL 17 and Tesseract | Verified end to end locally: CLI admin, then sign-in, upload, OCR of the scanned invoice, search and demo analysis. A backup was taken and its database dump restored into a scratch database; restoring the document store has not been drilled yet. On 2026-10-19 the demo seed ran in the stack (local evaluation profile) on PostgreSQL 17: all five sample documents were processed, the scanned invoice by Tesseract OCR. On 2026-10-26 (phase 3) the stack with the `hin`/`mar` image seeded all three demo firms (a second run changed nothing, and an older Hungarian-only demo got the Indian firm added), read the scanned Marathi memo with `mar+eng`, passed the language smoke test (`deploy/scripts/smoke_languages.py`, 52 checks) and the new screens were checked in Chromium. On 2026-10-27 (phase 4) the stack with the calibrated image seeded both demo sets, showed the Marathi memo as OCR'd (confidence 91.9, no warning), found `धनादेश` and the Devanagari-digit `००४५१२` (also in the English documents), answered questions with citations, generated and exported a Marathi draft, and passed the language smoke test again (52 checks). On 2026-10-28 (gate of the AI model settings) a stack built from this code migrated to `0004` and was seeded; in Chromium the admin of the Indian demo firm changed Q&A to Sonnet 5.5 with effort Medium and Revise with AI to Haiku 5.5 with effort Low in the card *AI model and effort per feature* (one audit entry per feature with the previous and new model and effort, readable in English and Hindi), the lawyer of the firm had no administration menu, got 403 from `/api/admin/ai-settings` and could still ask questions, and with the budget at 0 or below the month's spend Q&A, an analysis step, a new draft and a revision were refused with 402 `ai_budget_exceeded` while viewing documents, search, manual edits and the Word export kept working; the Hungarian UI showed the card in Hungarian. |
 | Browser, `frontend/e2e/screenshots.spec.ts` and `screenshots-in.spec.ts` | Playwright in Chromium against the seeded Docker stack: real sign-in, 23 screens in an English run (22 in a Hungarian run), soft checks of the seeded content; the Indian demo firm's set in English (13), Hindi (3) and Marathi (3) | **23 passed** for the English set and **13 + 3 + 3 passed** for the Indian set (2026-10-27, local run against a freshly built and seeded stack with the fixes of the UI test campaign); the Hungarian set is from 2026-10-19, before the language dropdown (22 passed). It produces the [screenshots](docs/screenshots.md); it is not a functional test suite and does not run in CI. |
-| Browser, functional journeys, `frontend/e2e/functional/` | Playwright in Chromium (Firefox and WebKit by hand) against a running, freshly seeded stack with the demo provider: 50 user journeys, 52 tests in 20 files, through the real interface, API, worker and database, with axe-core for accessibility ([below](#functional-browser-journeys-playwright)) | See [docs/testing.md §6.1](docs/testing.md#61-functional-browser-journeys-playwright). In CI weekly and by hand (since 2026-11-05, workflow *Browser journeys*, Chromium), and on every pull request that changes code (since 2026-11-17, the owner's rule). |
+| Browser, functional journeys, `frontend/e2e/functional/` | Playwright in Chromium (Firefox and WebKit by hand) against a running, freshly seeded stack with the demo provider: 51 user journeys, 53 tests in 20 files, through the real interface, API, worker and database, with axe-core for accessibility ([below](#functional-browser-journeys-playwright)) | See [docs/testing.md §6.1](docs/testing.md#61-functional-browser-journeys-playwright). In CI weekly and by hand (since 2026-11-05, workflow *Browser journeys*, Chromium), and on every pull request that changes code (since 2026-11-17, the owner's rule). |
 | Browser, screenshot baselines, `frontend/e2e/visual/` | Playwright in Chromium against the journeys' stack: five key screens (the sign-in page, light and dark, the dashboard, the source drawer, the draft editor) compared with committed baselines through `toHaveScreenshot()`, dates and the greeting masked (since 2026-11-12, [FU-26](docs/follow-ups.md#fu-26-compare-a-few-key-screens-with-screenshot-baselines)) | **5 passed** twice in a row on the local development stack, and twice after a fresh reseed (2026-11-12); a deliberate theme or CSS change failed them with a diff image. By hand with the Windows baselines, and since 2026-11-13 in CI before the journeys with Linux baselines written on the runner ([FU-33](docs/follow-ups.md#fu-33-linux-baselines-of-the-key-screens-and-a-ci-run)): 5 passed there in two runs, and the brand navy one shade lighter failed four of them with diff images ([docs/testing.md §6.2](docs/testing.md#62-screenshot-baselines-of-key-screens-playwright-visual)). |
 
 The CI workflow (`.github/workflows/ci.yml`) has seven jobs:
@@ -316,8 +316,10 @@ same code. A run takes about 19 minutes. Until 2026-11-17 it ran only weekly, by
 changed the workflow itself (the product owner's choice of 2026-11-05).
 
 The `backend` job installs Tesseract with the `hun`, `eng`, `hin` and `mar` models, so the real-OCR tests run
-there. The `docker` job also checks that the api image lists all four Tesseract models and runs the Hindi and
-Marathi OCR self-test (`python -m verdictum.ocr_selftest`) in it.
+there (the fourth OCR proof page, which needs the Marathi cross-check model `mar_best`, only in the image so far:
+[FU-66](docs/follow-ups.md#fu-66-the-marathi-cross-check-model-and-the-journey-count-in-ci)). The `docker` job also
+checks that the api image lists the four Tesseract models of the allow-list (its build checks `mar_best` too) and runs
+the Hindi and Marathi OCR self-test (`python -m verdictum.ocr_selftest`) in it.
 
 The results above come from local runs. On GitHub Actions all five CI jobs pass (first on 2026-10-18; most
 recently on 2026-10-26 on the phase 4 code, where the `backend` job reported 2,174 passed and 54 skipped on
@@ -337,12 +339,13 @@ Details and run commands: [docs/testing.md](docs/testing.md) and [frontend/e2e/R
 
 ### Functional browser journeys (Playwright)
 
-Playwright drives 50 user journeys (52 tests, the phone journeys at two sizes) through the real interface in Chromium,
+Playwright drives 51 user journeys (53 tests, the phone journeys at two sizes) through the real interface in Chromium,
 against a running stack with the demo seed and the offline demo provider (no Claude API call). Each journey also
 checks the API's side, and at least one negative or boundary case of each feature. Journeys 01 to 10 (2026-11-04)
 follow the product owner's list of that day; journeys 11 to 48 (2026-11-05) cover the rest of the application in four
-groups, shaped by the owner's answers of that day, journey 49 (2026-11-12) AI output on a Hindi case, and journey 50
-(2026-11-12) the firm's AI vision switch:
+groups, shaped by the owner's answers of that day, journey 49 (2026-11-12) AI output on a Hindi case, journey 50
+(2026-11-12) the firm's AI vision switch, journey 51 (2026-11-16) the hearing diary and calendar, and journey 52
+(2026-12-11) a Marathi scan with spread ink:
 
 1. **The core workflows (01 to 10):** sign-in with two-step verification; uploading a PDF, a Word file and a scan
    until processed (with the text Tesseract read, on a stack without it the "Text recognition unavailable" warning
@@ -366,14 +369,16 @@ groups, shaped by the owner's answers of that day, journey 49 (2026-11-12) AI ou
    language with the mismatch warning and processing again; refused uploads, a duplicate, the download and deleted
    documents; analysis steps 2 and 3 with the run history and a re-run; a firm template offered for its case type and
    stage; draft review, *Revise with AI*, the word diff, the statuses and deletion; batch drafting in demo mode.
-5. **India, languages and platforms (40 to 50):** the Indian demo firm's documents in English, Hindi and Marathi with
+5. **India, languages and platforms (40 to 52):** the Indian demo firm's documents in English, Hindi and Marathi with
    Devanagari search (`धनादेश`, `००४५१२`); a Marathi question, the facts step and a draft in Marathi; the India
    starter templates and rupee amounts; the Hindi and Marathi interface loaded on demand; phone width at 390 × 844 and
    360 × 740; accessibility with axe-core in four languages, light and dark; on a Hindi case a Hindi question
    answered in Hindi (ending with the danda), the Hindi "no answer" also in the Marathi interface, and a draft from the
    Hindi s.138 legal notice in Hindi; the firm's *AI vision for low-confidence scans* switched on and off (audited),
    the upload hints that follow it, and Hindi and Marathi scans read by the demo provider's simulated AI vision (on a
-   stack with `VERDICTUM_OCR_VISION_FALLBACK=true`; otherwise only the read-only switch).
+   stack with `VERDICTUM_OCR_VISION_FALLBACK=true`; otherwise only the read-only switch); the hearing diary, the
+   calendar and the reminder e-mails; a Marathi scan with spread ink whose व is read as व and whose real ब stays,
+   found by a search for पावती (where the stack has Tesseract; otherwise the "Text recognition unavailable" warning).
 
 ```bash
 cd frontend && npx playwright install chromium   # once
@@ -421,7 +426,8 @@ data policy, the defaults that can be changed and how to write one:
 - optional: **GNU make** (on Windows: `winget install ezwinports.make`; run the targets from Git Bash) and
   **Tesseract** with the `hun` language pack (and `hin` and `mar` for Hindi and Marathi scans), to OCR scanned
   PDFs outside Docker. Without Tesseract, scanned pages stay empty and the document gets an `ocr_unavailable`
-  warning. The Docker image includes Tesseract with the `hun`, `eng`, `hin` and `mar` models.
+  warning. The Docker image includes Tesseract with the `hun`, `eng`, `hin` and `mar` models, and `mar_best`, which
+  corrects व read as ब on Marathi scans.
 
 ### Option A: local development (SQLite, demo AI, no Docker)
 
@@ -725,11 +731,11 @@ signing out (the product owner's decisions of that day,
 │   │                             0003 (search index for the stem-prefix match),
 │   │                             0004 (the firm's AI model and effort per feature)
 │   ├── tests/                    pytest suite (95 test modules plus shared helpers and fixtures)
-│   ├── Dockerfile                one image for api, worker and migrate (includes Tesseract hun, eng, hin, mar)
+│   ├── Dockerfile                one image for api, worker and migrate (Tesseract hun, eng, hin, mar, mar_best)
 │   └── pyproject.toml
 ├── frontend/                     React 19 + TypeScript SPA (Vite, Mantine, TanStack Query, i18next)
 │   ├── src/                      pages/, features/, api/, components/, auth/, i18n/ (en, hu, hi, mr), layout/
-│   ├── e2e/                      Playwright: functional/ (50 user journeys), screenshot specs (Hungarian and
+│   ├── e2e/                      Playwright: functional/ (51 user journeys), screenshot specs (Hungarian and
 │   │                             Indian demo firm), visual/ (screenshot baselines of key screens), helpers
 │   ├── Dockerfile                SPA build served by Caddy
 │   └── package.json
@@ -897,7 +903,11 @@ status of each phase are in [docs/design/indic/README.md](docs/design/indic/READ
   2026-10-27) was calibrated on generated proof pages. The Hindi model of the image since 2026-11-03, the
   `tessdata_best` `script/Devanagari` model (it reads the cheque number of the Hindi proof page that the Debian
   model misread; open bug [OB-1](docs/open-bugs.md#ob-1-hindi-ocr-proof-page-misreads-the-cheque-number), fixed),
-  was checked on that page and 16 degraded renders of it only.
+  was checked on that page and 16 degraded renders of it only. Marathi OCR was measured locally on 2026-12-11 on 15
+  real court scans of a pilot user (not in the repository): the Debian model read 13 of 152 व as ब on the lines
+  corrected by hand, and since then a second reading with the `tessdata_best` `mar` model corrects them
+  ([OB-33](docs/open-bugs.md#ob-33-marathi-ocr-reads-the-letter-va-as-ba-on-photocopied-scans): 10 of the 13 corrected,
+  no real ब changed).
 
 **Next steps** (proposed order; the itemised list is in
 [requirements-traceability.md §10](docs/requirements-traceability.md#10-not-yet-implemented-consolidated-list)):

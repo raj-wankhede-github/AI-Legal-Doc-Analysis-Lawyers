@@ -3,8 +3,8 @@
 End-to-end specs live in this folder (`*.spec.ts`). They drive the real UI against a running stack;
 nothing is mocked. `../playwright.config.ts` has five projects:
 
-- **`functional`** (the default, desktop Chromium): 50 user journeys in 20 spec files of `functional/`,
-  52 tests in all, because the two phone journeys run at two sizes ([Functional
+- **`functional`** (the default, desktop Chromium): 51 user journeys in 20 spec files of `functional/`,
+  53 tests in all, because the two phone journeys run at two sizes ([Functional
   journeys](#functional-journeys)). They carry out the workflows of accounts and sign-in,
   administration, cases, documents, analysis, Q&A, drafting, the Indian demo firm and the Hindi and
   Marathi interface, and check phone widths and accessibility; they change data and write no
@@ -58,7 +58,7 @@ Why the suite looks the way it does: [ADR
 | `functional/case-documents.spec.ts` | Journeys 33 (document language and processing again) and 34 (refused uploads, a duplicate, the download, deleted documents) |
 | `functional/analysis.spec.ts` | Journey 35 (analysis steps 2 and 3, the run history, a re-run) |
 | `functional/drafting.spec.ts` | Journeys 36 (a firm template), 37 (draft review, revision, word diff, statuses, deletion) and 38 (batch drafting) |
-| `functional/india.spec.ts` | Journeys 40 (India documents and Devanagari search), 41 (Q&A, facts and a draft in Marathi), 42 (India starter templates, filters and rupee amounts), 49 (Q&A and a draft in Hindi on a Hindi case) and 50 (the firm's AI vision switch, the upload hints and scans read by AI vision) |
+| `functional/india.spec.ts` | Journeys 40 (India documents and Devanagari search), 41 (Q&A, facts and a draft in Marathi), 42 (India starter templates, filters and rupee amounts), 49 (Q&A and a draft in Hindi on a Hindi case), 50 (the firm's AI vision switch, the upload hints and scans read by AI vision), 51 (the hearing diary and calendar) and 52 (a Marathi scan with spread ink whose व is read as व) |
 | `functional/languages.spec.ts` | Journeys 43 (the Hindi interface loaded on demand) and 44 (the Marathi interface and the language picked on the sign-in page) |
 | `functional/phone.spec.ts` | Journeys 45 (the navigation drawer, the user menu and the main pages without sideways scrolling) and 46 (a case, the document viewer and the drawer's account entries), each at every size of `PHONE_SIZES` |
 | `functional/a11y.spec.ts` | Journeys 47 (accessibility of the main pages in English) and 48 (in Hungarian, Hindi and Marathi), light and dark, with axe-core and the journeys' own checks |
@@ -66,7 +66,7 @@ Why the suite looks the way it does: [ADR
 | `functional/support-g1.ts` | Helpers of journeys 11 to 19: the account user of a journey (`accountUser`, one fresh firm B lawyer each while `SHARE_ACCOUNT_USER` is false), the rows, menus and dialogs of *Admin > Users*, the audit log from a mark, sign-in attempts, a browser whose session the server ended |
 | `functional/support-g2.ts` | Helpers of journeys 20 to 29: opening an administration page, the audit log, CSV parsing, a Word file that passes the upload checks but cannot be read (`unreadableDocx`), money and dates written as the app writes them, picking a day in a date field |
 | `functional/support-g3.ts` | Helpers of journeys 30 to 38: confirmation dialogs, a case deleted by a deferred clean-up (`caseWithDocuments`), Word and PDF files made in the test (a macro project, a compression bomb, a remote template, a password-protected PDF, blank pages over the page limit), why the server refused a request (`recordRefusals`), drafts and templates through the API, a journey's template deleted permanently by a deferred clean-up (`deferTemplateDeletion`, also used by journey 28) |
-| `functional/support-g4.ts` | Helpers of journeys 40 to 50: the Indian demo firm's accounts and their seeded interface languages, showing a page inside the running app (`openInApp`), the recorder of the Hindi and Marathi bundles a page downloads, Devanagari checks, the horizontal overflow at phone width, whether the cases list fits its card (`expectCaseListFits`, OB-28; journey 51) |
+| `functional/support-g4.ts` | Helpers of journeys 40 to 52: the Indian demo firm's accounts and their seeded interface languages, showing a page inside the running app (`openInApp`), the recorder of the Hindi and Marathi bundles a page downloads, Devanagari checks, the horizontal overflow at phone width, whether the cases list fits its card (`expectCaseListFits`, OB-28; journey 51) |
 | `functional/support-cli.ts` | The stack's command line (`E2E_CLI`, [below](#the-test-only-cli-step-e2e_cli)): `cliAvailable`, `runCli` |
 | `functional/support-mail.ts` | The stack's mail catcher (`E2E_MAIL_API`, [below](#the-mail-catcher-e2e_mail_api)): `mailCatcherAvailable`, `checkMailCatcher`, `waitForMessagesTo`, `deleteMessages`, and the backend's texts of the batch-draft e-mail read from `backend/verdictum/services/draft_emails.py` (`draftEmailTexts`, `readyDraftEmail`) |
 | `visual/key-screens.spec.ts` | The `visual` project: the sign-in page (light and dark), the dashboard, the source drawer and the draft editor compared with their baselines ([Screenshot baselines](#screenshot-baselines-visual)) |
@@ -246,11 +246,12 @@ the India group, and journey 50 the same day with
 [FU-30](../../docs/follow-ups.md#fu-30-the-firms-ai-vision-switch-on-a-test-stack), in firm C because the AI
 vision hints show only for Hindi and Marathi uploads; journey 51 came on 2026-11-16 with
 [FU-45](../../docs/follow-ups.md#fu-45-a-browser-journey-and-screenshots-of-the-hearing-diary-and-calendar), the
-hearing diary of the India profile. Each journey is one test whose title starts with its
-number, signs in on its own and
-can run alone with `--grep`; it proves its positive path and at least one negative or boundary check, and
-checks the server's side through the API where the page alone could mislead. What each one checks, in
-detail: [docs/testing.md §6.1](../../docs/testing.md#61-functional-browser-journeys-playwright).
+hearing diary of the India profile; journey 52 came on 2026-12-11 with
+[OB-33](../../docs/open-bugs.md#ob-33-marathi-ocr-reads-the-letter-va-as-ba-on-photocopied-scans), a Marathi scan on
+which the Debian model reads व as ब. Each journey is one test whose title starts with its number, signs in on its own
+and can run alone with `--grep`; it proves its positive path and at least one negative or boundary check, and checks the
+server's side through the API where the page alone could mislead. What each one checks, in detail: [docs/testing.md
+§6.1](../../docs/testing.md#61-functional-browser-journeys-playwright).
 
 Firm A is Kovács & Társai (Hungarian profile), firm B Horváth Legal Kft., firm C Deshpande & Associates
 (India profile); the seeded accounts are in the table above. "A fresh user" is a user the journey
@@ -314,7 +315,7 @@ invites itself and deactivates at the end.
 | 37 | Draft review: flagged paragraphs, *Revise with AI*, the word diff, the statuses (final locks it, the owner reopens it), a version conflict, rename and deletion | Firm A's admin, firm A's lawyer |
 | 38 | Batch drafting: a fresh lawyer's draft waits for its simulated batch until version 1 is ready; with `E2E_MAIL_API` the batch-draft e-mails of an English and a Hungarian lawyer read in the mail catcher (recipient, language, link, no document text); the switch restored | Firm A's admin, a fresh firm A lawyer (with `E2E_MAIL_API` also a fresh one in the Hungarian interface) |
 
-**India, languages and platforms (40 to 51)**
+**India, languages and platforms (40 to 52)**
 
 | # | Journey | Signs in as |
 |---|---|---|
@@ -330,6 +331,7 @@ invites itself and deactivates at the end.
 | 49 | On a Hindi case: a Hindi question answered in Hindi, ending with the danda, with verified citations; an unanswerable one asked in the Marathi interface gets the Hindi "no answer"; a draft from the Hindi s.138 legal notice written in Hindi (`lang="hi"`) | Firm C's advocate (Marathi interface) and clerk (Hindi interface) |
 | 51 | The hearing diary on the seeded case DA/2026/0121: the court details with *Check on eCourts* (its two links, not followed), a past hearing added with the date and time pickers, its outcome recorded with the next date, which is then the next hearing on the diary, the overview, the cases list and the calendar (the case is in the admin's own calendar, FU-50), the cases list fitting its card at 1440 and 1366 px (OB-28); the details from eCourts on a case of the run (FU-47: a fictional eCourts page served at the eCourts address, the small window, the *Send to Verdictum* bookmark's script run on it, the review and the applied details; nothing reaches eCourts); the `.ics` files of every upcoming hearing and of the next one; the clerk as a viewer finds no edit action (the API refuses with 403) and the hearing not in their calendar until they choose *Add to my calendar*; with `E2E_CLI` and `E2E_MAIL_API` the reminder e-mails of a hearing of tomorrow, queued at once by `queue-hearing-reminders`, and the morning e-mail of a hearing of today (`--morning`, FU-51), read in the catcher; the *Hearing reminders* card of *Admin › Settings* and the two switches on *Account security*, read only | Firm C's admin, firm C's clerk (Hindi interface) |
 | 50 | *AI vision for low-confidence scans*: read-only while the deployment has it off (the rest skipped with the annotation `vision`); otherwise switched on in the page (audited), the Hindi and Marathi upload hints follow, a Hindi and a Marathi proof scan read by AI vision (the demo provider's simulated text, *AI transcription*, one $0 call each), switched off again (audited) and a third scan not read by it | Firm C's admin |
+| 52 | A Marathi scan with spread ink (`samples/ocr-smoke/mr_inkspread.pdf`) on a new Marathi case: where Tesseract reads it, the API and the viewer have पावती, वाहनाची and सुनावणीचे with व (the Marathi cross-check, OB-33), the real ब of जबाब, थकबाकी and बोजा stays, and a search for पावती finds the scan; without Tesseract the `ocr_unavailable` warning | Firm C's admin |
 
 ### The stack
 
@@ -357,7 +359,7 @@ invites itself and deactivates at the end.
 - **`E2E_MAIL_API`** for journey 38's batch-draft e-mails, with the stack's e-mail sent to a mail catcher
   ([below](#the-mail-catcher-e2e_mail_api)); without it that step is skipped and annotated. Journey 38 reads
   whether the stack sends e-mail from the app (`email_enabled`) and passes either way.
-- **Tesseract is optional:** journeys 02 and 40 read which branch applies
+- **Tesseract is optional:** journeys 02, 40 and 52 read which branch applies
   ([below](#the-scan-journeys-branches)).
 - **AI vision is optional:** with `VERDICTUM_OCR_VISION_FALLBACK=true` on the API (and the worker) the demo
   provider simulates AI vision (a fixed demo text per language, no image leaves the host, cost $0; since
@@ -405,7 +407,8 @@ the two-step policy, the AI model, batch drafting) and users' interface language
     seeded accounts; each user's **seeded** interface language is restored (the clerk Hindi, the
     advocate Marathi), not English. Journey 50 switches firm C's *AI vision for low-confidence scans* on
     for a while (only where the deployment has AI vision on) and back off, as the seed has it; journey 40
-    reads that switch instead of assuming it. Journey 51 adds hearings (purposes starting `E2E 51`) to the
+    reads that switch instead of assuming it. Journey 52 makes a case of its own and deletes it, also after
+    a timeout. Journey 51 adds hearings (purposes starting `E2E 51`) to the
     seeded case DA/2026/0121 and makes the clerk a viewer of it for a while (who then adds the case to their
     own calendar, which goes with the membership); both are undone through `deferCleanup`, and a run killed
     outright is repaired at the next start (the annotation `cleanup`). The diary case stays in the admin's own
@@ -592,6 +595,16 @@ asserts it, and records it as the test annotation `ocr` (in the HTML and JSON re
   the `००४५१२` search then.
 - Anything else (read neither by OCR nor by AI vision, nor flagged) fails with the scan's warnings; the
   journeys never skip.
+
+Journey 52 (since 2026-12-11,
+[OB-33](../../docs/open-bugs.md#ob-33-marathi-ocr-reads-the-letter-va-as-ba-on-photocopied-scans)) uploads the fictional
+proof page `samples/ocr-smoke/mr_inkspread.pdf` as Marathi to a new case of firm C and reads the branch the same way.
+**With Tesseract** (the Docker stack, whose image holds the cross-check model `mar_best`): the page was read by OCR with
+the OCR badge, and its text in the API and in the viewer has पावती, वाहनाची and सुनावणीचे (never पाबती, बाहनाची or
+सुनाबणीचे, the main model's reading before the cross-check) and keeps the real ब of जबाब, थकबाकी and बोजा; a case search
+for पावती finds the scan. **Without Tesseract** it checks the `ocr_unavailable` warning and records the annotation
+`ocr`. On a stack with Tesseract but without `mar_best`, or with `VERDICTUM_OCR_CROSS_CHECK=false`, the journey
+fails: there the main model reads the three words with ब (the self-test with the cross-check off, 2026-12-11).
 
 Journey 50 reads the deployment's switch from `/api/meta` and the scans of `samples/ocr-smoke/` the same way: AI
 vision where it read them, or, on a stack whose Tesseract reads a proof page at or above 83 (the Docker stack
