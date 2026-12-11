@@ -261,7 +261,7 @@ cd backend
 | `--mfa-required` | no | Require MFA for every user of the **new** firm (users must enrol right after their first sign-in). Has no effect with `--use-existing-firm` |
 | `--use-existing-firm` | no | Add another administrator to the existing firm with this slug instead of failing |
 | `--legal-profile {hu,in}` | no | The legal profile of a **new** firm (default `hu`). An `in` firm starts with English as its default document language and AI vision OCR off. With `--use-existing-firm` it must match the firm's profile; an existing firm's profile is changed in Admin → Settings |
-| `--install-defaults` | no | Install the legal profile's default categories and templates (for `in`: 24 categories and nine starter templates), audited as `firm.defaults_installed` with `via: "cli"` |
+| `--install-defaults` | no | Install the legal profile's default categories and templates (for `in`: 37 categories and 25 starter templates), audited as `firm.defaults_installed` with `via: "cli"` |
 
 - The password is never accepted as a command-line argument. It must satisfy the password policy
   (`backend/verdictum/security/passwords.py`): 12–128 characters, not on the bundled common-password
@@ -308,7 +308,7 @@ as the API:
 - the Indian firm **Deshpande & Associates, Advocates** (slug `deshpande-advocates`, legal profile `in`, default
   document language English, AI vision OCR off, monthly AI budget USD 30.00) with an administrator, an advocate and a
   clerk whose interface languages are English, Marathi and Hindi, and a pending invitation for
-  `junior@deshpande-advocates.example`; the India taxonomy (24 categories) and the nine starter templates, installed
+  `junior@deshpande-advocates.example`; the India taxonomy (37 categories) and the 25 starter templates, installed
   like `POST /api/admin/settings/install-defaults`; three cases with metadata only; and the Indian sample case from
   `samples/in/manifest.json` (*DA/2026/0138*, a cheque dishonour matter) with its five documents in English, Hindi and
   Marathi, each uploaded with its own document language (the scanned Marathi cheque return memo is read with the

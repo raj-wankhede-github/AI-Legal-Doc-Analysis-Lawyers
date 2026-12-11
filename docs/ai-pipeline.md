@@ -747,7 +747,7 @@ model. The layers below limit what such text can achieve. The OWASP LLM Top 10 m
 | 7 | **The model cannot mark its own work as verified.** A model-supplied `support` value is discarded and recomputed, and the `review` counts are rebuilt. | `annotate` in `ai/verification.py` |
 | 8 | **Only verified material is forwarded to later steps.** Prior results reach the next prompt with only verified quotes. Refs are re-mapped to the new request, or dropped. Ids, file names, page numbers and scores are stripped. | `prior_result_view` in `services/analysis.py`, `prompt_view` in `ai/verification.py`, `_current_section_view` / `analysis_context` in `services/drafting.py` |
 | 9 | **Refs never leak into documents.** Inline `[S12]`-style refs are removed from draft paragraph text. | `clean_model_text` in `services/drafting.py` |
-| 10 | **Fixed template text is not a template engine.** Single-pass replacement from an allowlist of six placeholders. Anything else stays literal and flags the paragraph. | `services/templates.py` |
+| 10 | **Fixed template text is not a template engine.** Single-pass replacement from an allowlist of 18 placeholders (the case, the firm, the date, the case's court details and the drafting advocate's own details). Anything else stays literal and flags the paragraph. | `services/templates.py` |
 | 11 | **No document text in logs or errors.** AI errors carry fixed messages and ids or codes only. The API key is never logged. | `ai/provider.py`, `ai/anthropic_provider.py`, `jobs.describe_error` |
 | 12 | **Cost abuse is bounded.** A per-user rate limit applies to AI endpoints, plus a per-firm monthly budget. | [§13](#13-cost-tracking-and-budgets) |
 
@@ -1053,9 +1053,11 @@ sections. Each AI section is one `generate_structured` call with `DraftSectionOu
 - „Írásbeli ellenkérelem” (statement of defence)
 - „Munkajogi jogi vélemény” (employment-law opinion)
 
-The India profile installs nine starter templates (`IN_TEMPLATES` in `legal_content/in_templates.py`). Each is
-flagged `is_starter` and must be reviewed by an advocate before use; *Mark as reviewed* (`PUT` with
-`is_starter: false`) clears the flag and drops the starter notice from the description. They cover six documents:
+The India profile installs 25 starter templates (`IN_PROFILE_TEMPLATES` in `services/legal_profiles.py`): the nine
+of `IN_TEMPLATES` in `legal_content/in_templates.py` and, since 2026-12-11, the sixteen of `IN_DRT_TEMPLATES` in
+`legal_content/in_drt_templates.py`. Each is flagged `is_starter` and must be reviewed by an advocate before use;
+*Mark as reviewed* (`PUT` with `is_starter: false`) clears the flag and drops the starter notice from the
+description. The nine general ones cover six documents:
 
 - the s.138 legal notice in English, Hindi and Marathi;
 - the s.138/142 complaint in English and Marathi;
@@ -1066,6 +1068,29 @@ flagged `is_starter` and must be reviewed by an advocate before use; *Mark as re
 
 Their AI-section instructions are in English whatever the template language, and the prompt sets the output
 language ([§4.4](#44-legal-profiles-and-languages)). Every statutory reference in them is a hint marked "verify".
+
+The sixteen Debts Recovery Tribunal templates (English only, case types `sarfaesi` and `drt_recovery`) are the court
+papers of a DRT practice: a securitisation application under s.17 of the SARFAESI Act with its synopsis and list of
+dates, affidavit in support, memorandum of address and docket; a stay application and a general interim application
+with their affidavit in support; an amendment application with its schedule; a praecipe as a letter and one in
+tabular form; the Vakalatnama (Vakil Patra) for the applicant and for the defendant; a service affidavit by a party
+and by the advocate; and the advocate's undertaking in affidavit form. They were written from the structure and
+conventions of real filed papers, without copying their text, names or figures:
+
+- **Fixed sections** carry the court form: the cause title (`cause_title`, starting "IN THE HON'BLE
+  {{case.court_name}}"), the signature, verification and jurat blocks and the docket, with the case's court details
+  and the drafting advocate's own details as placeholders. A paper filed with a new case prints the registry's
+  blank ("SECURITISATION APPLICATION NO. ______ OF 20__"), which is not a missing-data marker; a paper filed into a
+  numbered case prints `{{case.court_case_number}}`. A section title in capitals is printed as a heading in the
+  filing copy, so signature and jurat lines are written in mixed case.
+- **AI sections** (parties, facts, grounds, reliefs, interim relief, service, the payment schedule of an
+  undertaking) carry the drafting lessons of those papers: only the words of the document, never drafting notes
+  (an unknown fact is a `[[MISSING: …]]` marker, a doubt or risk goes into `review_note`); no identity numbers;
+  plead only what the documents support and never volunteer a weakness; lead with the foundational defect (normally
+  the demand notice under s.13(2)); defined terms for the documents and an annexure reference after each
+  document-based fact, lettered in order of first mention. Each instruction ends with `GROUNDING_RULE_IN`.
+- **Statutory statements** in the instructions and the fixed text are hints marked "verify", like those of the
+  general templates.
 
 The design decision is recorded in
 [ADR 0014](adr/0014-section-based-drafting-with-immutable-versions.md).
@@ -1507,7 +1532,7 @@ deliberately simple.
 |---|---|---|
 | Evaluation | No real Claude calls were made during development | Run an evaluation on anonymised real cases: grounding rate (`review` counts), lawyer ratings, cost and latency per feature, cache hit rate |
 | Hungarian legal content | Prompt wording, template instructions, demo fixtures and metadata labels have not been reviewed by a Hungarian lawyer | Legal review by the client's team before production |
-| Indian legal content and Hindi/Marathi text | The `_in` prompts, the schema overrides, the nine starter templates and the India demo fixtures name statutes and judgments as "verify" hints. The Hindi and Marathi markers, role words and notes are machine-written | Review by an Indian advocate and by Hindi and Marathi native speakers before any client demo (agreed with the product owner) |
+| Indian legal content and Hindi/Marathi text | The `_in` prompts, the schema overrides, the 25 starter templates and the India demo fixtures name statutes and judgments as "verify" hints. The Hindi and Marathi markers, role words and notes are machine-written | Review by an Indian advocate and by Hindi and Marathi native speakers before any client demo (agreed with the product owner) |
 | Token estimate for Devanagari | One estimated token per Devanagari code point is a conservative guess, so Hindi and Marathi cases are cut earlier than necessary | Count the India demo case with the token-counting API (one call, needs an API key) and adjust `text.scripts.estimate_tokens` only |
 | Devanagari OCR threshold | 83 for Hindi and Marathi was calibrated on synthetic proof pages, not on real scans (the product owner confirmed the value on 2026-10-27) | Measure on real scanned Indian documents; change only `LOW_CONFIDENCE_THRESHOLDS` |
 | Streaming | Since 2026-11-02 a call whose `max_tokens` is above 21,333 is streamed and collected (`messages.stream(...).get_final_message()`); with the default caps only analysis is ([§3](#3-models-effort-and-other-settings)). Nothing is streamed to the browser: a Q&A answer still arrives in one piece | Stream Q&A answers to the screen if waiting for long answers becomes a problem (roadmap) |

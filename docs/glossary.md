@@ -154,7 +154,7 @@ in the order a user meets them.
 | Kiinduló sablon | Starter template | Badge and banner (*Kiinduló sablon – ügyvédi felülvizsgálat szükséges*, "starter template, review by a lawyer required") on the India profile's starter templates. An administrator clears the flag with *Megjelölés felülvizsgáltként* (Mark as reviewed). See section 9. |
 | Szakasz | Section | A template or draft section. Compare *iratszakasz* (passage) in section 4. |
 | MI által írt / Sablonszöveg (Rögzített szöveg) | AI-written / template text (fixed text) | The two section kinds |
-| Helyőrző | Placeholder | Only six are allowed, e.g. `{{case.reference_no}}`, `{{today}}`, `{{firm.name}}` |
+| Helyőrző | Placeholder | Only allow-listed ones are replaced, e.g. `{{case.reference_no}}`, `{{today}}`, `{{firm.name}}`: six until 2026-12-11, 18 since then (with the case's court details and the drafting advocate's own details, `{{advocate.…}}`) |
 | `[[HIÁNYZÓ: …]]` | `[[MISSING: …]]` | Marker for a fact the AI could not find in the documents. The paragraph is always flagged. English, Hindi and Marathi drafts are written with `[[MISSING: …]]` itself. |
 | Hiányzó információk / Hiányzó adatok | Missing information / missing data | Listed in the review panel and in the Word export |
 | Felülvizsgálandó | Needs review | Badge on a flagged draft paragraph. In the review legend, *Sárga: ellenőrizendő* ("yellow: to be checked") explains the yellow left border. |
@@ -300,7 +300,7 @@ templates and the interface use different words, the reviewers decide which one 
 | English | Hindi | Marathi | Notes (verify) |
 |---|---|---|---|
 | Advocate | अधिवक्ता | वकील | A lawyer entitled to practise before Indian courts. The Hindi and Marathi words are the interface names of the `lawyer` firm role, as the product owner chose. Demo names carry the prefix "Adv." |
-| Vakalatnama | वकालतनामा | वकीलपत्र | The document by which a party appoints an advocate to act for it in a case. Verdictum has no template for it. |
+| Vakalatnama (Vakil Patra) | वकालतनामा | वकीलपत्र | The document by which a party appoints an advocate to act for it in a case; also called Vakil Patra, after the Marathi वकीलपत्र. Since 2026-12-11 the Debts Recovery Tribunal templates have one for the applicant's side and one for the defendant's (objective `vakalatnama`). |
 | Complainant / accused | परिवादी / अभियुक्त | फिर्यादी / आरोपी | The parties of a criminal complaint, such as a s.138 complaint. The words come from the India schema descriptions. |
 | Plaintiff / defendant | वादी / प्रतिवादी | वादी / प्रतिवादी | The parties of a civil suit |
 | Drawer (of a cheque) | आहरणकर्ता; the interface uses चेक जारीकर्ता | आहरणकर्ता; the interface uses धनादेश देणारी व्यक्ती, and the Marathi notice template also uses धनादेश देणारा | The person who signed the cheque. In the demo case: Vikram Kulkarni. |
@@ -317,6 +317,15 @@ templates and the interface use different words, the reviewers decide which one 
 | District Commission (CPA 2019) | जिला उपभोक्ता विवाद प्रतितोष आयोग | जिल्हा ग्राहक तक्रार निवारण आयोग | The District Consumer Disputes Redressal Commission, the first forum for consumer complaints; the starter template names it for claims up to ₹50 lakh. Objective `consumer_complaint`. |
 | e-Daakhil | ई-दाखिल | ई-दाखिल | The online portal for filing consumer complaints. The consumer complaint template mentions it and asks to check the Commission's current practice. |
 | Speed Post | स्पीड पोस्ट | स्पीड पोस्ट | India Post's tracked mail service. Its tracking report proves that a notice was delivered; in the demo case it is missing. |
+| Debts Recovery Tribunal (DRT) | डीआरटी | डीआरटी | The tribunal that hears banks' recovery applications under the RDB Act and borrowers' securitisation applications under s.17 of the SARFAESI Act. Case types `drt_recovery` and `sarfaesi`; the product's labels use the abbreviation. |
+| Securitisation application | प्रतिभूतिकरण आवेदन | प्रतिभूतीकरण अर्ज | A borrower's application to the DRT against a bank's measures under s.13(4) of the SARFAESI Act (s.17). Objective `securitisation_application`. |
+| Synopsis and list of dates | सारांश एवं तिथियों की सूची | सारांश व तारखांची यादी | The short summary and the dated chronology filed with an application. Objective `synopsis`. |
+| Interim application / stay | अंतरिम आवेदन / स्थगन | अंतरिम अर्ज / स्थगिती | An application within a pending case, for example to stay the bank's measures until the application is decided. Objective `interim_application`, stage `interim_relief`. |
+| Affidavit / affidavit of service | शपथपत्र / तामील का शपथपत्र | प्रतिज्ञापत्र / बजावणीचे प्रतिज्ञापत्र | A sworn statement; the affidavit of service proves that papers or a notice reached the other side. Objectives `affidavit` and `service_affidavit`. |
+| Praecipe | प्रेसिपी | प्रेसिपी | A short request to the registry, for example to list a matter urgently. Objective `praecipe`. |
+| Undertaking | वचनपत्र | हमीपत्र | A promise to the tribunal, for example to pay instalments, given by a party or its advocate. Objective `undertaking`. |
+| Memorandum of address | पते का ज्ञापन | पत्त्याचे ज्ञापन | The parties' addresses for service, filed with an application. Objective `memo_of_address`. |
+| Docket | डॉकेट | डॉकेट | The back sheet of a filed paper: the court, the case, the parties and the filing advocate. Objective `docket`. |
 
 ### 10.2 Statutes
 
@@ -328,6 +337,8 @@ templates and the interface use different words, the reviewers decide which one 
 | BNSS | Bharatiya Nagarik Suraksha Sanhita, 2023 | भारतीय नागरिक सुरक्षा संहिता, 2023 | भारतीय नागरिक सुरक्षा संहिता, 2023 | Criminal procedure, including bail; replaced the Code of Criminal Procedure (CrPC) from 1 July 2024 |
 | BSA | Bharatiya Sakshya Adhiniyam, 2023 | भारतीय साक्ष्य अधिनियम, 2023 | भारतीय साक्ष्य अधिनियम, 2023 | Evidence, including the certificate for electronic records (s.63, formerly s.65B of the Evidence Act); replaced the Indian Evidence Act from 1 July 2024 |
 | CPA 2019 | Consumer Protection Act, 2019 | उपभोक्ता संरक्षण अधिनियम, 2019 | ग्राहक संरक्षण कायदा, 2019 | Consumer complaints before the District, State and National Commissions |
+| SARFAESI Act | Securitisation and Reconstruction of Financial Assets and Enforcement of Security Interest Act, 2002 | सरफेसी अधिनियम, 2002 | सरफेसी कायदा, 2002 | A secured creditor's measures without a court (notice under s.13(2), possession under s.13(4)) and the borrower's securitisation application to the DRT (s.17) |
+| RDB Act | Recovery of Debts and Bankruptcy Act, 1993 | आरडीबी अधिनियम, 1993 | आरडीबी कायदा, 1993 | Banks' recovery applications before the DRT |
 | CCA | Commercial Courts Act, 2015 | वाणिज्यिक न्यायालय अधिनियम, 2015 | वाणिज्यिक न्यायालय अधिनियम, 2015 | Commercial disputes; s.12A pre-institution mediation |
 
 Matters that began before 1 July 2024 can still fall under the IPC, the CrPC or the Indian Evidence Act. The

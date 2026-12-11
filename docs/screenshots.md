@@ -665,14 +665,15 @@ question is typed in Hindi.
 
 #### 10 Starter templates
 
-The firm's templates: the nine India starter templates that the profile's defaults installed, for six
-documents. They are the legal notice under s.138 NI Act in English, Hindi and Marathi; the complaint under
-ss.138/142 in English and Marathi; a plaint for the recovery of money (CPC Order VII / Order XXXVII); a written
-statement (CPC Order VIII); a regular bail application (BNSS s.480 / s.483); and a consumer complaint (CPA 2019
-s.35). Each carries the *Starter template* badge and the note that an advocate must review it before use. Their
-statutory references are hints marked "verify", and their Hindi and Marathi texts are machine-written. Because
-the India profile drafts in three languages, the list has a *Language* column and filter; a Hungarian firm does
-not see them.
+The firm's templates: the nine India starter templates that the profile's defaults installed until 2026-12-11, for six
+documents (captured on 2026-11-17; since 2026-12-11 the defaults also install sixteen English court papers for the Debts
+Recovery Tribunal, which this screenshot does not show yet: it is to be recaptured). They are the legal notice under
+s.138 NI Act in English, Hindi and Marathi; the complaint under ss.138/142 in English and Marathi; a plaint for the
+recovery of money (CPC Order VII / Order XXXVII); a written statement (CPC Order VIII); a regular bail application (BNSS
+s.480 / s.483); and a consumer complaint (CPA 2019 s.35). Each carries the *Starter template* badge and the note that an
+advocate must review it before use. Their statutory references are hints marked "verify", and their Hindi and Marathi
+texts are machine-written. Because the India profile drafts in three languages, the list has a *Language* column and
+filter; a Hungarian firm does not see them.
 
 ![Template list with nine starter templates in English, Hindi and Marathi, each with the starter-template badge, and a language filter](images/screenshots-in/en/10-templates-starter.png)
 

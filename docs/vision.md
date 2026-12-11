@@ -101,7 +101,7 @@ The access rules are in `backend/verdictum/api/deps.py` and [workflows.md](workf
 3. **India as a second legal profile.** A firm with the India profile works with English, Hindi and
    Marathi documents. Each document is read with its own language's Tesseract models (`eng`, `hin+eng`,
    `mar+eng`) and searched in its own language; the AI writes analyses and answers in the case's language and
-   drafts in the template's language. The firm gets India categories, prompts and nine starter templates. The
+   drafts in the template's language. The firm gets India categories, prompts and 25 starter templates. The
    Hindi and Marathi texts are machine-written, and the India legal content awaits review by an advocate
    ([§8.15](#815-the-india-legal-profile-built)).
 4. **The firm's templates, the firm's voice.** The administrator maintains the firm's templates, and
@@ -1031,9 +1031,10 @@ Each section is one of two kinds:
 
 - **MI által írt** (AI-written): it has instructions for the AI, which may take facts only from the
   case documents.
-- **Rögzített szöveg** (fixed text): it is copied word for word. Only six allow-listed placeholders
-  are replaced, e.g. `{{case.reference_no}}`, `{{today}}` and `{{firm.name}}`; anything else stays
-  literal and is flagged for review.
+- **Rögzített szöveg** (fixed text): it is copied word for word. Only allow-listed placeholders
+  are replaced, e.g. `{{case.reference_no}}`, `{{today}}` and `{{firm.name}}` (six until 2026-12-11; since then 18,
+  with the case's court details and the drafting advocate's own details for the India court papers); anything
+  else stays literal and is flagged for review.
 
 Saving bumps the template version. Each draft records the template version it was generated from. Deactivating
 a template keeps it for its drafts but offers it for no new one; a template that no draft was made from can also
@@ -1051,15 +1052,18 @@ The repository ships four Hungarian default templates as data in
 The payment-demand template has 10 sections (7 written by the AI); the statement of claim has 12, the
 defence 11 and the employment-law opinion 9.
 
-An India-profile firm gets nine starter templates instead, for six documents
+An India-profile firm gets 25 starter templates instead. Nine are for six documents
 (`backend/verdictum/legal_content/in_templates.py`): the cheque-dishonour legal notice under section 138 of the
-Negotiable Instruments Act in English, Hindi and Marathi; the complaint under sections 138 and 142 in English
-and Marathi; and, in English, a plaint, a written statement, a regular bail application and a consumer
-complaint. Each carries a *Starter template* badge and the notice that an advocate must review it before use
-(English interface); an administrator removes the flag, and that notice, with *Mark as reviewed* in the
-editor. Their statutory references are hints marked "verify", and their Hindi and Marathi text is
-machine-written. Because the India profile has three output languages, the template list then also shows each
-template's language, with a language filter.
+Negotiable Instruments Act in English, Hindi and Marathi; the complaint under sections 138 and 142 in English and
+Marathi; and, in English, a plaint, a written statement, a regular bail application and a consumer complaint. Sixteen
+more, in English, are the court papers of a practice before the Debts Recovery Tribunal (since 2026-12-11,
+`legal_content/in_drt_templates.py`): the securitisation application under section 17 of the SARFAESI Act with its
+companions, interim and stay applications, praecipes, the Vakalatnama (Vakil Patra), service affidavits and an
+advocate's undertaking; their fixed text prints the case's court details and the drafting advocate's own details. Each
+carries a *Starter template* badge and the notice that an advocate must review it before use (English interface); an
+administrator removes the flag, and that notice, with *Mark as reviewed* in the editor. Their statutory references are
+hints marked "verify", and their Hindi and Marathi text is machine-written. Because the India profile has three output
+languages, the template list then also shows each template's language, with a language filter.
 
 **[Built]** A new firm created with `python -m verdictum.cli create-admin` starts with **no
 categories and no templates** unless `--install-defaults` is given. In the UI, *Install missing defaults*
@@ -1195,8 +1199,9 @@ what changes is the content they work with. The Indian demo firm's screenshots a
   gained a negating prefix (वैध/अवैध). Marathi sentences end with the full stop, Hindi ones with the danda
   (`।`). A PDF whose Devanagari text layer is unusable (split words, or a Shree-Lipi or Kruti Dev legacy font)
   is read again with Tesseract only, never with AI vision.
-- **Legal content.** 24 India categories (8 case types, among them cheque dishonour, consumer disputes and
-  criminal cases; 9 procedural stages; 7 objectives), the nine starter templates of §8.12, and India prompts
+- **Legal content.** 37 India categories (10 case types, among them cheque dishonour, consumer disputes,
+  criminal cases and the Debts Recovery Tribunal; 10 procedural stages; 17 objectives), the 25 starter templates of
+  §8.12, and India prompts
   that ask the model to mark a provision it is not sure of "(to be verified)", in the output language.
 - **Vision OCR off by default.** New India-profile firms start with AI vision OCR switched off: it sends page
   images to the AI provider and is charged per page. A switch from the Hungarian to the India profile turns it

@@ -46,11 +46,13 @@ Fields of an entry:
 OB-29 to OB-31 were found on 2026-12-10 in a dry run of the upload checks, text extraction, chunking and language
 detection (without OCR) over the 1,729 PDF and DOCX files of a real DRT practice, on the laptop where it is kept (no
 file, name or result of it left that laptop; the counts below are the only record). They are to be fixed in the pull
-request that adds her other file types (FU-55). OB-28, found on 2026-11-17 in the capture of the English screenshots,
-and OB-27, found on 2026-11-16 in the work on FU-34 to FU-48, were fixed at the product owner's decision; OB-22 to OB-26, found the same day in a scan
-of the interface by hand (the Docker stack of `main` in Chrome), were fixed that day (all under "Closed"); the add-on
-features found in that scan are FU-34 to FU-44 in [follow-ups.md](follow-ups.md). Since the fix of OB-19 the
-accessibility journeys 47 and 48 accept no violation: `ALLOW_LIST` in `frontend/e2e/functional/a11y.spec.ts` is empty.
+request that adds her other file types
+([FU-55](follow-ups.md#fu-55-her-other-file-types-word-97-documents-photos-archives-and-larger-pdfs)). OB-28, found on
+2026-11-17 in the capture of the English screenshots, and OB-27, found on 2026-11-16 in the work on FU-34 to FU-48, were
+fixed at the product owner's decision; OB-22 to OB-26, found the same day in a scan of the interface by hand (the Docker
+stack of `main` in Chrome), were fixed that day (all under "Closed"); the add-on features found in that scan are FU-34
+to FU-44 in [follow-ups.md](follow-ups.md). Since the fix of OB-19 the accessibility journeys 47 and 48 accept no
+violation: `ALLOW_LIST` in `frontend/e2e/functional/a11y.spec.ts` is empty.
 
 ### OB-29: A PDF whose `%PDF-` header follows a few line breaks is refused as an unsupported file
 
@@ -74,7 +76,8 @@ accessibility journeys 47 and 48 accept no violation: `ALLOW_LIST` in `frontend/
   readers accept), in both functions; keep the polyglot protections (a ZIP or HTML prefix stays refused); decide
   whether to store the file as uploaded (same hash, duplicates found as before) or without the prefix. Tests with a
   prefixed fictional PDF.
-- **Revisit:** in the pull request of FU-55.
+- **Revisit:** in the pull request of
+  [FU-55](follow-ups.md#fu-55-her-other-file-types-word-97-documents-photos-archives-and-larger-pdfs).
 
 ### OB-30: An English PDF with a thin layer of junk text gets the Hungarian language warning in an India firm
 
@@ -94,7 +97,8 @@ accessibility journeys 47 and 48 accept no violation: `ALLOW_LIST` in `frontend/
 - **Proposed fix:** in a firm whose profile does not allow a detected language (`hu` in the India profile), treat the
   detection as unsure (`None`) for the warning; the Hungarian firm's behaviour and the golden snapshots must not
   change.
-- **Revisit:** in the pull request of FU-55.
+- **Revisit:** in the pull request of
+  [FU-55](follow-ups.md#fu-55-her-other-file-types-word-97-documents-photos-archives-and-larger-pdfs).
 
 ### OB-31: An Office lock file named like a Word document is refused as an unsupported file type
 
@@ -112,7 +116,8 @@ accessibility journeys 47 and 48 accept no violation: `ALLOW_LIST` in `frontend/
 - **Where it is referenced:** this entry.
 - **Proposed fix:** recognise `~$` names (and a non-ZIP `.docx`) and say that it is a Word lock file or a damaged
   document, in all four bundles; or skip lock files when several files are uploaded at once.
-- **Revisit:** in the pull request of FU-55.
+- **Revisit:** in the pull request of
+  [FU-55](follow-ups.md#fu-55-her-other-file-types-word-97-documents-photos-archives-and-larger-pdfs).
 
 ## Closed
 

@@ -56,7 +56,9 @@ the demo seed, in Chrome on Windows; the defects of that scan are OB-22 to OB-26
 and FU-45 to FU-48 the same day in the work on the hearing diary and calendar of the India profile (the owner's decision
 of 2026-11-16 in [USER_DECISIONS.md](design/indic/USER_DECISIONS.md)), and FU-49 the same day in the work on FU-45, and
 FU-50 and FU-51 the same day at the owner's answers on the calendar subscription link and on the reminders, and FU-52 on
-2026-11-17 in the work on FU-47. FU-4 to FU-7 and FU-10 were done on 2026-11-02 (pull request #43), FU-11 to FU-16 the
+2026-11-17 in the work on FU-47, and FU-55 to FU-65 on 2026-12-10 and 2026-12-11 in the work on the court papers of a
+practice before the Debts Recovery Tribunal (FU-53 and FU-54 belong to the work on local models, in another pull
+request). FU-4 to FU-7 and FU-10 were done on 2026-11-02 (pull request #43), FU-11 to FU-16 the
 same day (pull request #44), FU-17 to FU-19 too (pull request #46), FU-8 on 2026-11-03 for drafting only and FU-20 the
 same day (pull request #53), FU-21 and FU-22 on 2026-11-04 (pull request #57), FU-24 on 2026-11-05 (pull request #60),
 FU-23 the same day (pull request #61) and FU-25 to FU-27 and FU-29 to FU-32 on 2026-11-12 (pull request #65), FU-33 on
@@ -163,6 +165,220 @@ macOS.
 - **Size:** Medium, plus the provider's contract.
 - **How to check it once done:** the recorded fake in the tests; nothing reaches the provider from CI.
 - **Where it is referenced:** [FU-47](#fu-47-fill-in-the-court-details-and-the-next-date-from-ecourts-by-cnr-number).
+
+### FU-55: Her other file types: Word 97 documents, photos, archives and larger PDFs
+
+- **Status:** Open; the next pull request after the court papers (the product owner's plan of 2026-12-10).
+- **Raised:** 2026-12-10, in a dry run over the 1,729 PDF and DOCX files of a real DRT practice and a count of the rest
+  of its folder (see
+  [OB-29](open-bugs.md#ob-29-a-pdf-whose-pdf--header-follows-a-few-line-breaks-is-refused-as-an-unsupported-file)).
+- **Area:** upload checks and ingestion: `backend/verdictum/services/ingestion/validate.py` (`check_extension`),
+  the extractors, `VERDICTUM_MAX_UPLOAD_MB`.
+- **Priority:** High for that practice: part of her folder cannot be uploaded today.
+- **Today:** only `.pdf` and `.docx` are accepted (`check_extension`); anything else is refused with
+  `415 unsupported_file_type`. The upload limit is 25 MB by default (`max_upload_mb`, at most 500). Her folder also
+  holds 65 Word 97 `.doc` files, 98 photos (`.jpg`, `.jpeg`), 16 `.zip` archives (chat exports), 2 spreadsheets
+  (`.xlsx`, her matter register) and 10 Google Docs shortcuts (`.gdoc`, which hold only a link); 19 of her PDFs are over
+  25 MB (the largest 76 MB; the longest has 213 pages, under the 500-page limit).
+- **Why it matters:** the advocate keeps her whole practice in that folder and should not have to convert files first.
+- **Proposal:** `.doc` converted to DOCX or PDF with LibreOffice (already in the image for the PDF export) inside the
+  same sandbox limits; photos read by OCR as one-page scans (Tesseract, then AI vision where the firm allows it); a
+  higher default limit (about 100 MB) or a per-deployment note; archives unpacked into their documents (size, count and
+  path checks against zip bombs and path traversal) or refused with a clear reason; `.gdoc` refused with "a Google Docs
+  shortcut holds no document: download it as Word or PDF"; the spreadsheet for FU-57. Fix OB-29 to OB-31 in the same
+  pull request. New error texts in all four bundles.
+- **Size:** Medium.
+- **How to check it once done:** fictional samples of each type in the tests; the dry run over her folder repeated on
+  that laptop (FU-56) with no refusal left but the intended ones.
+- **Where it is referenced:** [open-bugs.md](open-bugs.md) (OB-29 to OB-31),
+  [FU-56](#fu-56-a-test-run-over-a-real-practices-whole-folder).
+
+### FU-56: A test run over a real practice's whole folder
+
+- **Status:** Open; after FU-55.
+- **Raised:** 2026-12-10, in the plan for the advocate who will use Verdictum on one laptop.
+- **Area:** ingestion, OCR, search, analysis, drafting and Q&A on real documents, with local models.
+- **Priority:** High before she uses Verdictum in earnest.
+- **Today:** the suites and journeys use fictional samples only (`samples/`); a dry run on 2026-12-10 took her 1,729 PDF
+  and DOCX files through the upload checks, extraction, chunking and language detection without OCR (no crash, exact
+  chunk offsets; OB-29 to OB-31 found). OCR, the AI features and the browser were not run on her files.
+- **Why it matters:** real files bring cases no sample has (scanned Marathi orders, stamps, mixed layouts, very large
+  PDFs).
+- **Proposal:** a Verdictum that runs only on that laptop, with local models only: upload her whole folder, read a
+  sample of about 1,500 scanned pages (all 10,846 would take about 15 hours of OCR), run analysis, Q&A and drafting on a
+  few of her matters, record each failure (counts and kinds only), fix, and repeat until clean. Her files never leave
+  the laptop and are deleted from the test stack afterwards; nothing of them goes into the repository, tests, logs or
+  notes.
+- **Size:** Medium.
+- **How to check it once done:** the recorded counts of the last run (no failure but the intended refusals), kept
+  outside the repository.
+- **Where it is referenced:** [FU-55](#fu-55-her-other-file-types-word-97-documents-photos-archives-and-larger-pdfs).
+
+### FU-57: Her matters in the hearing diary: the matter register and DRT cases
+
+- **Status:** Open.
+- **Raised:** 2026-12-10, in the plan for the advocate who will use Verdictum on one laptop.
+- **Area:** hearing diary (India profile): `backend/verdictum/services/hearings.py`, the *Hearings* tab, the court
+  details of a case.
+- **Priority:** Medium.
+- **Today:** cases and hearings are typed in one by one; *Check on eCourts* brings the court details and the next date
+  of a case with a CNR number from the eCourts page
+  ([FU-47](#fu-47-fill-in-the-court-details-and-the-next-date-from-ecourts-by-cnr-number)). Debts Recovery Tribunal
+  cases are not on eCourts (they have their own case-status site), so nothing helps with them. Her matter register is a
+  spreadsheet.
+- **Why it matters:** most of her matters are before the DRT; typing the register again would take hours.
+- **Proposal:** an import of a matter-register spreadsheet (`.xlsx`, columns chosen by the user, a preview, nothing
+  saved before she confirms) into cases and their next hearings; a DRT case-status helper on the model of FU-47 (the
+  official page in a window, the CAPTCHA left to the lawyer, the page's text read in the browser and proposed, never
+  applied unasked), after a look at the DRT page with the owner.
+- **Size:** Medium.
+- **How to check it once done:** a fictional register in the tests; Vitest and a journey step with a fictional DRT page.
+- **Where it is referenced:** this entry.
+
+### FU-58: Verdictum for whichever Windows user is signed in on one laptop
+
+- **Status:** Open; to design with the product owner.
+- **Raised:** 2026-12-10: the advocate uses the owner's laptop under her own Windows user ("this is her own PC but she
+  uses different user on this PC. SHe will be using verdictum inside this very laptop.").
+- **Area:** deployment on Windows: `docker-compose.yml`, [deployment.md](deployment.md), the local-model setup.
+- **Priority:** High for that advocate.
+- **Today:** the deployment guide assumes a Linux server with Docker, and Docker Desktop for evaluation on Windows.
+  Docker Desktop on Windows Home runs only while its user is signed in, so a stack started under one Windows user is
+  not there for another. Ollama keeps its models per user unless `OLLAMA_MODELS` points to a shared folder.
+- **Why it matters:** she must be able to open Verdictum from her own Windows account without the owner's help.
+- **Proposal:** choose between services that start at boot (Docker Engine in WSL started by a scheduled task, or a
+  native install of the API, worker and PostgreSQL as Windows services) and a per-user Docker Desktop with a shared data
+  folder; Ollama models in a shared folder; an India firm for her with her login, a desktop shortcut, local models only
+  (`VERDICTUM_LLM_PROVIDER=ollama`), and a backup of the database and documents to a folder she chooses. Write it up in
+  deployment.md.
+- **Size:** Medium.
+- **How to check it once done:** sign in to Windows as a second user and open Verdictum from the shortcut; a draft,
+  an answer and a backup made from that account.
+- **Where it is referenced:** this entry.
+
+### FU-59: The whole filing set of a securitisation application from one case record
+
+- **Status:** Open.
+- **Raised:** 2026-12-11, in the work on the court papers of a DRT practice.
+- **Area:** drafting (India profile): templates, the case record, the export.
+- **Priority:** Medium.
+- **Today:** each paper is a draft of its own, from its own starter template (the securitisation application, its
+  synopsis and list of dates, affidavit in support, memorandum of address, Vakil Patra, docket …); each takes the
+  parties from the case's free-text fields and the documents, and each is exported on its own.
+- **Why it matters:** a filing is one bundle (cover, index, synopsis, application, affidavit, Vakil Patra, memorandum,
+  docket, list of documents, separator sheets); typing the parties and the case details into every paper again
+  invites differences between them.
+- **Proposal:** structured parties on the case (roles, capacities, legal heirs numbered 1A to 1D, the holder of an
+  authority), co-counsel, service records and instalment rows; one action that drafts the set and exports it as one
+  Word or PDF file with an index and page numbers; the stay application set and the praecipe in each forum's format.
+- **Size:** Large.
+- **How to check it once done:** a fictional case in the tests; a journey step that exports the set.
+- **Where it is referenced:** this entry.
+
+### FU-60: A timeline of the SARFAESI measures with computed checks
+
+- **Status:** Open.
+- **Raised:** 2026-12-11, in the work on the court papers of a DRT practice.
+- **Area:** analysis and drafting (India profile).
+- **Priority:** Medium.
+- **Today:** the AI sections of the securitisation application plead the dates the documents give (with sources);
+  nothing computes a time limit, and the statutory statements carry a "verify" note.
+- **Why it matters:** limitation and the time limits between the notices decide such applications; a computed check
+  with the source of each date helps the advocate catch a defect early.
+- **Proposal:** the measures of the bank as a timeline from the documents (notice under s.13(2), its receipt, the
+  objection and the reply under s.13(3A), possession under s.13(4), publication, sale notice), each date with its
+  source, and computed checks for the advocate to verify: 45 days of s.17 from the latest measure, 60 days after receipt
+  before possession, the reply to an objection within 15 days, publication within 7 days, 30 days before a sale (15 for
+  a re-sale) [verify each]; amounts and addressees compared across the notices. Shown as warnings, never pleaded
+  automatically.
+- **Size:** Medium.
+- **How to check it once done:** fictional notices with known dates in the tests; every rule marked "verify" until a
+  lawyer has checked it.
+- **Where it is referenced:** this entry.
+
+### FU-61: Consistency checks of a court paper before the filing copy
+
+- **Status:** Open.
+- **Raised:** 2026-12-11, in the work on the filing copy.
+- **Area:** drafting and the export.
+- **Priority:** Medium.
+- **Today:** before the filing copy is downloaded, the draft editor lists the version's missing information and the
+  paragraphs flagged for review (a warning with *Download anyway*, not a block); nothing compares the papers of a
+  filing or the parts of one paper.
+- **Why it matters:** filed papers are returned for small inconsistencies: a case number or bench that differs
+  between pages, a verification naming the wrong paragraphs, annexure letters that do not match the list of documents,
+  a registry blank left typed in.
+- **Proposal:** checks of one draft (and of a set, with FU-59): case numbers and the bench, the paragraph ranges of the
+  verification, annexure letters against the list, leftover blanks; listed in the same warning before the download.
+- **Size:** Small to medium.
+- **How to check it once done:** fictional drafts with each inconsistency in the tests; the warning in a journey step.
+- **Where it is referenced:** this entry.
+
+### FU-62: The respondent's constitution by type of lender
+
+- **Status:** Open.
+- **Raised:** 2026-12-11, in the work on the court papers of a DRT practice.
+- **Area:** drafting (India profile).
+- **Priority:** Low.
+- **Today:** the AI sections describe the respondent from the documents and the case's opposing party; there is no
+  list of the usual descriptions per type of lender.
+- **Why it matters:** the cause title and the first paragraphs describe a nationalised bank, the State Bank of India,
+  a private bank, a co-operative bank, a housing finance company, an NBFC or an asset reconstruction company acting as
+  trustee each in their own way; a wrong constitution is a common objection.
+- **Proposal:** a small library of descriptions per lender type, offered in the template's instructions and checked by
+  the advocate [verify].
+- **Size:** Small.
+- **How to check it once done:** a fictional case per type in the demo drafts.
+- **Where it is referenced:** this entry.
+
+### FU-63: A "true English translation" annexure from a Marathi document
+
+- **Status:** Open.
+- **Raised:** 2026-12-11, in the work on the court papers of a DRT practice.
+- **Area:** drafting (India profile).
+- **Priority:** Low.
+- **Today:** Marathi documents are read, searched and cited, and drafts can be written in Marathi; nothing prepares the
+  English translation that the tribunal expects next to a Marathi annexure.
+- **Why it matters:** many annexures of the practice are Marathi notices and orders; their translations are typed by
+  hand today.
+- **Proposal:** a draft type that translates one document's text into English paragraph by paragraph, with the
+  translator's certificate as fixed text, every paragraph flagged for the advocate's check; never filed unchecked.
+- **Size:** Medium.
+- **How to check it once done:** the Marathi sample documents (`samples/in`) in the tests.
+- **Where it is referenced:** this entry.
+
+### FU-64: The back docket, the welfare-fund stamp note and Legal paper size
+
+- **Status:** Open.
+- **Raised:** 2026-12-11, in the work on the filing copy.
+- **Area:** the export.
+- **Priority:** Low.
+- **Today:** the docket is a starter template with one fixed section, which the filing copy prints on a new A4 page,
+  in its right half; there is no folded back-docket layout, no note for the Advocates' Welfare Fund stamp and no
+  paper size other than A4.
+- **Why it matters:** some forums still ask for a back docket and the stamp, and a few for Legal paper.
+- **Proposal:** a back-docket layout of the docket template, a placeholder note for the stamp, and a paper size per
+  template (A4 by default, Legal with a 5.08 cm binding margin as an option).
+- **Size:** Small.
+- **How to check it once done:** the page size and margins of the exported Word file in the tests.
+- **Where it is referenced:** this entry.
+
+### FU-65: Court papers that need no document drafted without one
+
+- **Status:** Open.
+- **Raised:** 2026-12-11, in the work on the court papers of a DRT practice.
+- **Area:** drafting: `ensure_documents_ready` in `backend/verdictum/services/drafting.py`.
+- **Priority:** Low.
+- **Today:** a draft is refused with `409 no_documents_ready` while the case has no processed document, and the
+  generation job fails the same way, even when every section of the template is fixed text (the docket, for
+  example) or the paper needs only the case's own details (a Vakil Patra, a memorandum of address).
+- **Why it matters:** an advocate often prepares the Vakil Patra and the docket before the client's documents are
+  uploaded.
+- **Proposal:** skip the check for a template without AI sections, and let an AI section that needs no documents say
+  so (or treat its missing facts as `[[MISSING: …]]` markers) instead of refusing the draft.
+- **Size:** Small.
+- **How to check it once done:** a docket and a Vakil Patra drafted on a case without documents, in the tests.
+- **Where it is referenced:** this entry.
 
 ## Done
 

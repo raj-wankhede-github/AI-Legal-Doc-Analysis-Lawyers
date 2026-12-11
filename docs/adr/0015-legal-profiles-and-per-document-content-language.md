@@ -231,6 +231,13 @@ pack of a firm; a **content language** (`hu`, `en`, `hi`, `mr`) is the language 
 - A third legal profile is planned (taxonomy labels would move to a JSON column in a new ADR).
 - p95 search latency on large mixed cases exceeds 500 ms (a stored `tsvector` column per language, in a new ADR).
 
+## Amendment (2026-12-11)
+
+The India defaults grow to 37 categories (10 case types, 10 procedural stages, 17 objectives) and 25 starter
+templates: sixteen English court papers for the Debts Recovery Tribunal are added
+(`backend/verdictum/legal_content/in_drt_templates.py`). An India firm created earlier gets them through *Install
+missing defaults* or `create-admin --install-defaults`; nothing it already has changes.
+
 ## References
 
 - `backend/verdictum/languages.py`, `backend/verdictum/text/` (`scripts.py`, `lexicon.py`),
