@@ -130,11 +130,11 @@ found in the same work, were fixed on 2026-11-12 (pull request #64). OB-22 to OB
 scan of the interface by hand (the Docker stack of `main` in Chrome) and fixed the same day (pull request
 #70). OB-27, found the same day in the work on FU-34 to FU-48, was fixed the next day (pull request
 #75). OB-28, found on 2026-11-17 in the capture of the English screenshots, was fixed the same day (pull request #76). OB-32, found on
-2026-12-11 in documenting the filing copy and the PDF export, was fixed the same day (pull request #PRNUM).
+2026-12-11 in documenting the filing copy and the PDF export, was fixed the same day (pull request #86).
 
 ### OB-32: The audit log calls every draft export "Draft exported (DOCX)", also a PDF and a filing copy
 
-- **Status:** Fixed (2026-12-11, pull request #PRNUM): `auditActionKey` labels `draft.exported` by
+- **Status:** Fixed (2026-12-11, pull request #86): `auditActionKey` labels `draft.exported` by
   `details.format` and `details.mode` ("Draft exported (PDF)", "Filing copy exported (DOCX)", "Filing copy exported
   (PDF)", new keys in the four bundles); an entry without them, like every earlier one and every Hungarian export, keeps
   "Draft exported (DOCX)". Checked by the Vitest test "names a draft export by its format and copy" of
