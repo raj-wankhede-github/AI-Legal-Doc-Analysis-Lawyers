@@ -57,6 +57,10 @@ _INPUT_NAME = "draft.docx"
 _OUTPUT_NAME = "draft.pdf"
 _KILL_WAIT_SECONDS = 10.0
 _REMOVE_ATTEMPTS = 5
+# LibreOffice on Windows crashes (exit code 0xC0000409) when its profile directory lies deep: measured on
+# 2026-12-11 with LibreOffice 26.8, a profile path of up to 146 characters converted and one of 150 did not
+# (its own files lie up to about 135 characters below it). The usual one, under %TEMP%, has about 65.
+WINDOWS_PROFILE_PATH_LIMIT: Final = 130
 
 
 def pdf_unavailable() -> AppError:
@@ -220,11 +224,19 @@ def clear_profile_templates() -> None:
 # --------------------------------------------------------------------------- one LibreOffice run
 def _convert_in(workdir: Path, binary: str, data: bytes, timeout: float) -> bytes:
     """Convert ``data`` with the profile ``workdir/profile`` (created by LibreOffice when missing)."""
+    profile = workdir / "profile"
+    if sys.platform == "win32" and len(str(profile)) > WINDOWS_PROFILE_PATH_LIMIT:
+        logger.warning(
+            "pdf export: the temporary directory path is too long for LibreOffice on Windows "
+            "(%d characters, at most %d): set TEMP to a shorter directory",
+            len(str(profile)),
+            WINDOWS_PROFILE_PATH_LIMIT,
+        )
+        raise pdf_failed()
     source = workdir / _INPUT_NAME
     source.write_bytes(data)
     outdir = workdir / "out"
     outdir.mkdir()
-    profile = workdir / "profile"
     args = [
         binary,
         f"-env:UserInstallation={profile.as_uri()}",

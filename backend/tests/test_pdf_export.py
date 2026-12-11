@@ -5,6 +5,8 @@ LibreOffice), and one real conversion where LibreOffice is installed."""
 from __future__ import annotations
 
 import io
+import logging
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -26,15 +28,17 @@ REAL_TIMEOUT = 300  # a loaded machine needs far longer than the 60 s default fo
 
 
 @pytest.fixture(autouse=True)
-def _own_temp_dir(tmp_path, monkeypatch):
-    """Conversions write under ``tmp_path/tmp`` (to check what is left), and every test builds its own
-    template profile."""
-    temp = tmp_path / "tmp"
-    temp.mkdir()
+def _own_temp_dir(monkeypatch, tmp_path_factory):
+    """Conversions write under a fresh directory of their own (to check what is left), and every test builds
+    its own template profile. The directory is in the system's temporary directory, not under ``tmp_path``,
+    whose path is too deep for LibreOffice on Windows (``pdf_export.WINDOWS_PROFILE_PATH_LIMIT``)."""
+    tmp_path_factory.getbasetemp()  # pytest's own directory first, before the system one is redirected
+    temp = Path(tempfile.mkdtemp(prefix="vpt-"))
     monkeypatch.setattr(tempfile, "tempdir", str(temp))
     pdf_export.clear_profile_templates()
     yield temp
     pdf_export.clear_profile_templates()
+    shutil.rmtree(temp, ignore_errors=True)
 
 
 class FakeLibreOffice:
@@ -219,6 +223,31 @@ def test_a_template_that_cannot_be_built_is_not_retried(make_settings, fake_soff
     fake.pdf = b"%PDF-1.7"
     assert pdf_export.docx_to_pdf(b"draft", settings) == b"%PDF-1.7"
     assert len(fake.runs) == 3 and not fake.runs[-1]["profile_existed"]
+
+
+@pytest.mark.parametrize("platform", ["win32", "linux"])
+def test_a_deep_temporary_directory_is_refused_on_windows_before_the_draft_is_written(
+    make_settings, fake_soffice, monkeypatch, _own_temp_dir, caplog, platform
+):
+    """LibreOffice on Windows crashes with a deep profile path: refused with a clear log line instead."""
+    deep = _own_temp_dir / ("d" * (pdf_export.WINDOWS_PROFILE_PATH_LIMIT - len(str(_own_temp_dir))))
+    deep.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(deep))
+    monkeypatch.setattr(pdf_export.sys, "platform", platform)
+    fake = FakeLibreOffice()
+    install(monkeypatch, fake)
+    settings = make_settings(libreoffice_path=str(fake_soffice))
+    if platform == "linux":  # no such limit elsewhere
+        assert pdf_export.docx_to_pdf(b"draft", settings) == b"%PDF-1.7 fake"
+        return
+    with caplog.at_level(logging.WARNING, logger="verdictum.pdf_export"), pytest.raises(AppError) as error:
+        pdf_export.docx_to_pdf(b"draft", settings)
+    assert (error.value.code, error.value.status_code) == ("pdf_failed", 503)
+    assert fake.runs == []  # LibreOffice never started
+    assert list(deep.iterdir()) == []  # nothing written, nothing left
+    messages = [record.getMessage() for record in caplog.records]
+    assert any("too long for LibreOffice on Windows" in message for message in messages)
+    assert not any(str(deep) in message for message in messages)  # the length is logged, not the path
 
 
 def test_temporary_directory_errors(make_settings, fake_soffice, monkeypatch, _own_temp_dir):
