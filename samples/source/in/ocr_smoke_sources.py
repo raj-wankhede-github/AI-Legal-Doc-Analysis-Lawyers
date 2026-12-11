@@ -1,6 +1,8 @@
 """Source strings and render parameters of the Devanagari OCR proof fixtures (``samples/ocr-smoke``).
 
 User decision 7: clean fictional Hindi and Marathi scans plus one degraded Marathi page, with ground truth.
+Since 2026-12-11 (OB-33) also a Marathi page with spread ink, full of the letter व, which the Debian ``mar`` model
+reads partly as ब and the cross-check with ``mar_best`` corrects.
 
 * The ground truth ``<name>.gt.txt`` is written from these NFC source strings, one line per rendered line in
   reading order. It never comes from PDFium or pypdf (critic A-S12, B-M1).
@@ -35,6 +37,7 @@ class ScanParams:
     noise_seed: int
     noise_level: float
     jpeg_quality: int
+    ink_spread: int = 0
 
 
 @dataclass(frozen=True)
@@ -46,6 +49,7 @@ class SmokeFixture:
     dpi_range: tuple[int, int]
     target_cer: float | None
     must_contain: tuple[str, ...]  # tokens after fold_search (Latin digits, no danda)
+    body_pt: float = 15.0  # BODY_FONT_PT, except on mr_inkspread
 
     @property
     def pdf(self) -> str:
@@ -67,7 +71,8 @@ CLEAN: Final[ScanParams] = ScanParams(
 DEGRADED: Final[ScanParams] = ScanParams(
     dpi=200, rotation_deg=1.2, blur=0.8, noise_seed=20261002, noise_level=2.0, jpeg_quality=55
 )
-BODY_FONT_PT: Final[float] = 15.0  # at least 13 pt (5.3)
+BODY_FONT_PT: Final[float] = 15.0  # at least 13 pt (5.3); mr_inkspread uses 12 pt, the size of court papers
+INKSPREAD_FONT_PT: Final[float] = 12.0
 
 HI_LINES: Final[tuple[str, ...]] = (
     "चेक अनादरण की शिकायत का सारांश",
@@ -105,6 +110,34 @@ MR_LINES: Final[tuple[str, ...]] = (
     f.FICTION_NOTICE["mr"],
 )
 
+# A photocopy of a photocopy, scanned at 200 DPI: the strokes spread by 2 pixels, so the loop of व fills in and
+# the Debian mar model reads some व as ब (OB-33). Chosen in the api image on 2026-12-11 from 30 settings: the main
+# reading misreads पावती, वाहनाची and सुनावणीचे, the cross-check with mar_best corrects them, and the real ब of
+# जबाब, थकबाकी and बोजा stays (gate CER 0.0209 before the cross-check, 0.0153 after it).
+INKSPREAD: Final[ScanParams] = ScanParams(
+    dpi=200, rotation_deg=0.4, blur=0.4, noise_seed=20261211, noise_level=1.0, jpeg_quality=35, ink_spread=2
+)
+
+# Words with व, common ones that the main model misreads first (किंवा, पावती, नवीन, विभाग), and some with a real ब,
+# which must stay ब: a hearing summary of a fictional recovery case, set in 12 pt.
+MR_VA_LINES: Final[tuple[str, ...]] = (
+    "वसुली दाव्याच्या सुनावणीचे विवरण",
+    "वादी बँकेचे वकील नोटीसवर सही करून हजर होते.",
+    "प्रतिवादीने नोटीस वाचून लेखी जबाब दिला नाही.",
+    "वाहनाची पावती किंवा विमा पत्र सादर करावे.",
+    "थकबाकी व व्याज यांचे विवरण वकिलांनी द्यावे.",
+    "वारसांना नोटीस पाठवण्याचा आदेश विभागाला दिला.",
+    "सेवा शुल्क किंवा व्याज यावर पुढील सुनावणीत विचार होईल.",
+    "न्यायाधिकरणाने सुनावणी तहकूब केली व नवीन तारीख दिली.",
+    "विवादित मालमत्तेवर कोणताही बोजा नाही असा दावा आहे.",
+    "वाटप व वसुलीबाबत दोन्ही बाजूंचे म्हणणे ऐकले.",
+    "बँकेने वसुलीसाठी नवीन अर्ज किंवा विवरणपत्र द्यावे.",
+    "व्यवहाराचे पुरावे वेळेत सादर करावेत किंवा कारण द्यावे.",
+    "विलंब माफीचा अर्ज विचारार्थ ठेवला असून वाद प्रलंबित आहे.",
+    "सुनावणीच्या वेळी दोन्ही पक्ष व त्यांचे वकील उपस्थित होते.",
+    f.FICTION_NOTICE["mr"],
+)
+
 FIXTURES: Final[tuple[SmokeFixture, ...]] = (
     SmokeFixture(
         stem="hi_clean",
@@ -132,5 +165,16 @@ FIXTURES: Final[tuple[SmokeFixture, ...]] = (
         dpi_range=(190, 210),
         target_cer=None,
         must_contain=(f.CHEQUE_NO, "धनादेश", "आरोपीने", "न्यायालयात", "रक्कम"),
+    ),
+    SmokeFixture(
+        stem="mr_inkspread",
+        content_language="mr",
+        lines=MR_VA_LINES,
+        scan=INKSPREAD,
+        dpi_range=(190, 210),
+        target_cer=0.05,
+        # The three व words the cross-check corrects, then three words whose ब is real.
+        must_contain=("पावती", "वाहनाची", "सुनावणीचे", "जबाब", "थकबाकी", "बोजा"),
+        body_pt=INKSPREAD_FONT_PT,
     ),
 )

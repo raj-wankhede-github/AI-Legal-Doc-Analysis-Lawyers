@@ -7,10 +7,11 @@
 <style>
 /* @@DEVANAGARI_FONT_FACE@@ */
 /* @@BASE_CSS@@ */
-/* OCR proof page (5.3): one column of left-aligned lines, body text 15 pt, nothing else on a line.
-   The ground truth is the list of source lines, so every line must render as exactly one line. */
+/* OCR proof page (5.3): one column of left-aligned lines, body text 15 pt (12 pt on mr_inkspread, OB-33),
+   nothing else on a line. The ground truth is the list of source lines, so every line must render as exactly
+   one line. */
 @page { size: A4; margin: 22mm 20mm 20mm 22mm; }
-body { font-size: 15pt; line-height: 2.0; }
+body { font-size: {{smoke.font_pt}}pt; line-height: 2.0; }
 p.line { margin: 0 0 3pt; }
 p.last { margin-top: 18pt; font-size: 13pt; }
 </style>
