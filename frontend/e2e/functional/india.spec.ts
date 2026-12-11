@@ -1185,7 +1185,7 @@ test('42 India starter templates, taxonomy filters and rupee amounts', async ({ 
       await expect(filingCheck).toBeVisible();
       await expect(filingCheck.getByTestId('filing-check-missing')).toContainText(MISSING_ENROLMENT_LABEL);
       const word = await waitForDownload(page, () => filingCheck.getByTestId('filing-check-download').click());
-      expect(word.suggestedFilename()).toBe(`${title}-v1-filing.docx`);
+      expect(word.suggestedFilename()).toBe(`${title}_v1_filing.docx`);
       const wordBytes = await downloadBytes(word);
       expect(wordBytes.subarray(0, 4).toString('latin1'), 'the Word file is not a ZIP archive').toBe('PK\u0003\u0004');
       const documentPart = zipEntries(wordBytes).find((entry) => entry.name === 'word/document.xml');
@@ -1207,7 +1207,7 @@ test('42 India starter templates, taxonomy filters and rupee amounts', async ({ 
       await pdfItem.click();
       await expect(filingCheck).toBeVisible();
       const pdf = await waitForDownload(page, () => filingCheck.getByTestId('filing-check-download').click());
-      expect(pdf.suggestedFilename()).toBe(`${title}-v1-filing.pdf`);
+      expect(pdf.suggestedFilename()).toBe(`${title}_v1_filing.pdf`);
       const pdfBytes = await downloadBytes(pdf);
       expect(pdfBytes.subarray(0, 5).toString('latin1'), 'the PDF does not start with %PDF-').toBe('%PDF-');
       expect(pdfBytes.length, 'the PDF is too small to hold the paper').toBeGreaterThan(5_000);
