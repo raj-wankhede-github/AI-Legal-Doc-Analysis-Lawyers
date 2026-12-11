@@ -46,8 +46,17 @@ REPO_ROOT = BACKEND_DIR.parent
 COMMITTED_MANIFEST: dict[str, Any] = json.loads((OCR_SMOKE_DIR / "manifest.json").read_text(encoding="utf-8"))
 HINDI_LINES = tuple((OCR_SMOKE_DIR / "hi_clean.gt.txt").read_text(encoding="utf-8").splitlines())
 MARATHI_LINES = tuple((OCR_SMOKE_DIR / "mr_clean.gt.txt").read_text(encoding="utf-8").splitlines())
+INKSPREAD = "mr_inkspread.pdf"
+INKSPREAD_LINES = tuple((OCR_SMOKE_DIR / "mr_inkspread.gt.txt").read_text(encoding="utf-8").splitlines())
+# What the Debian mar model reads on mr_inkspread (api image, 2026-12-11): three व read as ब, which the
+# cross-check with mar_best corrects (OB-33). The real ब of जबाब, थकबाकी and बोजा is read as ब.
+INKSPREAD_MAIN_READING = tuple(
+    line.replace("पावती", "पाबती").replace("वाहनाची", "बाहनाची").replace("सुनावणीचे", "सुनाबणीचे")
+    for line in INKSPREAD_LINES
+)
 DEVANAGARI_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
-ALL_MODELS = ("eng", "hin", "hun", "mar", "osd")
+# mar_best: the tessdata_best mar model of the Marathi cross-check (VERDICTUM_OCR_CROSS_CHECK, on by default).
+ALL_MODELS = ("eng", "hin", "hun", "mar", "mar_best", "osd")
 # The Hindi model of the image and CI (OB-1): the tessdata_best script/Devanagari model under the name hin,
 # pinned by commit and SHA-256 (the hin models read the Latin 1 of the cheque number on hi_clean wrongly).
 HINDI_MODEL_URL = (
@@ -55,8 +64,22 @@ HINDI_MODEL_URL = (
     "e12c65a915945e4c28e237a9b52bc4a8f39a0cec/script/Devanagari.traineddata"
 )
 HINDI_MODEL_SHA256 = "7ffe34c3cf6d512d2713a83c1f7ca580ae19e2e17d2b71c3f70e225652f907ce"
+# The model of the Marathi cross-check (OB-33): tessdata_best mar of the same commit, installed as mar_best.
+MAR_BEST_MODEL_URL = (
+    "https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/"
+    "e12c65a915945e4c28e237a9b52bc4a8f39a0cec/mar.traineddata"
+)
+MAR_BEST_MODEL_SHA256 = "799405456528ffd688bc8173ea9179c0646120436ac35099dccb175c4c70f652"
 
-Readings = dict[str, Sequence[str]] | Callable[[str, str | None], Sequence[str]]
+Readings = dict[str | tuple[str, str], Sequence[str]] | Callable[[str, str | None], Sequence[str]]
+# The Tesseract runs of one self-test pass over the four proof pages: each Marathi page (it holds ब) is read a
+# second time for the cross-check (mar_best+eng; OB-33).
+PROOF_PAGE_READINGS = ["hin+eng"] + ["mar+eng", "mar_best+eng"] * 3
+FAITHFUL_READINGS: dict[str | tuple[str, str], Sequence[str]] = {
+    "hin+eng": HINDI_LINES,
+    "mar+eng": MARATHI_LINES,
+    (INKSPREAD, "mar+eng"): INKSPREAD_LINES,
+}
 
 
 # --------------------------------------------------------------------------- fake tesseract binary
@@ -82,8 +105,11 @@ def _tesseract_data(lines: Iterable[str], confidence: float) -> dict[str, list[A
 class FakeTesseract:
     """The tesseract binary as pytesseract sees it: a version, the installed models and a page reading.
 
-    ``readings`` maps the ``-l`` value to the lines Tesseract "reads", or is called with the ``-l`` value and
-    the ``TESSDATA_PREFIX`` of the subprocess environment. ``installed`` likewise (a tuple or a callable).
+    ``readings`` maps the ``-l`` value, or a (proof page, ``-l`` value) pair, to the lines Tesseract
+    "reads", or is called with the ``-l`` value and the ``TESSDATA_PREFIX`` of the subprocess environment.
+    ``installed`` likewise (a tuple or a callable). A mapping without the Marathi cross-check reading
+    (``mar_best+eng``) reads it like ``mar+eng``. ``page`` is the proof page the self-test is reading (set by
+    the ``tesseract`` fixture).
     """
 
     def __init__(
@@ -98,6 +124,7 @@ class FakeTesseract:
         self.installed = installed
         self.confidence = confidence
         self.found = found
+        self.page: str | None = None
         self.calls: list[dict[str, Any]] = []
 
     def get_tesseract_version(self) -> str:
@@ -114,22 +141,41 @@ class FakeTesseract:
     def image_to_data(self, image, **kwargs) -> dict[str, list[Any]]:
         lang = kwargs["lang"]
         tessdata = os.environ.get("TESSDATA_PREFIX")
-        self.calls.append({"lang": lang, "tessdata": tessdata, "size": image.size})
-        lines = self.readings(lang, tessdata) if callable(self.readings) else self.readings[lang]
+        self.calls.append({"lang": lang, "tessdata": tessdata, "size": image.size, "page": self.page})
+        lines = (
+            self.readings(lang, tessdata) if callable(self.readings) else self._lookup(self.readings, lang)
+        )
         return _tesseract_data(lines, self.confidence)
+
+    def _lookup(self, readings: dict[str | tuple[str, str], Sequence[str]], lang: str) -> Sequence[str]:
+        main = lang.replace("mar_best", "mar")
+        for key in ((self.page or "", lang), lang, (self.page or "", main), main):
+            if key in readings:
+                return readings[key]
+        raise KeyError(lang)
 
 
 @pytest.fixture
 def tesseract(monkeypatch) -> Callable[..., FakeTesseract]:
-    """Install a :class:`FakeTesseract` (default: a faithful reading of the Hindi and Marathi pages)."""
+    """Install a :class:`FakeTesseract` (default: a faithful reading of every proof page)."""
     monkeypatch.delenv("VERDICTUM_OCR_LANGUAGES", raising=False)
     monkeypatch.delenv("TESSDATA_PREFIX", raising=False)
 
     def install(readings: Readings | None = None, **kwargs: Any) -> FakeTesseract:
-        fake = FakeTesseract(readings or {"hin+eng": HINDI_LINES, "mar+eng": MARATHI_LINES}, **kwargs)
+        fake = FakeTesseract(readings or FAITHFUL_READINGS, **kwargs)
         monkeypatch.setattr(pytesseract, "get_tesseract_version", fake.get_tesseract_version)
         monkeypatch.setattr(pytesseract, "get_languages", fake.get_languages)
         monkeypatch.setattr(pytesseract, "image_to_data", fake.image_to_data)
+        run_fixture = ocr_selftest.run_fixture
+
+        def reading_page(directory: Path, fixture: Any, *args: Any, **kw: Any) -> Any:
+            fake.page = fixture.file
+            try:
+                return run_fixture(directory, fixture, *args, **kw)
+            finally:
+                fake.page = None
+
+        monkeypatch.setattr(ocr_selftest, "run_fixture", reading_page)
         return fake
 
     return install
@@ -204,14 +250,15 @@ def test_a_faithful_reading_of_the_proof_pages_passes(tesseract, capsys):
     fake = tesseract()
     code, records, err = _run(capsys, "--fixtures", str(OCR_SMOKE_DIR))
     assert code == 0, err
-    assert "all gates passed (3 fixtures)" in err
+    assert "all gates passed (4 fixtures)" in err
     assert "Tesseract 5.3.0, allow-list hun+eng+hin+mar" in err
     by_file = _by_file(records)
-    assert list(by_file) == ["hi_clean.pdf", "mr_clean.pdf", "mr_degraded.pdf"]
+    assert list(by_file) == ["hi_clean.pdf", "mr_clean.pdf", "mr_degraded.pdf", INKSPREAD]
     assert {name: (r["language"], r["tesseract"]) for name, r in by_file.items()} == {
         "hi_clean.pdf": ("hi", "hin+eng"),
         "mr_clean.pdf": ("mr", "mar+eng"),
         "mr_degraded.pdf": ("mr", "mar+eng"),
+        INKSPREAD: ("mr", "mar+eng"),
     }
     for record in by_file.values():
         assert record["methods"] == ["ocr"]
@@ -225,8 +272,8 @@ def test_a_faithful_reading_of_the_proof_pages_passes(tesseract, capsys):
         assert isinstance(record["seconds"], float)
     assert by_file["hi_clean.pdf"]["target_cer"] == 0.05
     assert by_file["mr_degraded.pdf"]["target_cer"] is None
-    # One or two models per page, never the whole allow-list; rendered at 300 DPI (A4).
-    assert [call["lang"] for call in fake.calls] == ["hin+eng", "mar+eng", "mar+eng"]
+    # One or two models per reading, never the whole allow-list; rendered at 300 DPI (A4).
+    assert [call["lang"] for call in fake.calls] == PROOF_PAGE_READINGS
     assert all(call["size"][0] > 2400 for call in fake.calls)
 
 
@@ -236,13 +283,19 @@ def test_ocr_punctuation_and_digits_are_judged_like_search_and_quote_verificatio
     hindi = [line.translate(DEVANAGARI_DIGITS).replace("।", "|") for line in HINDI_LINES]
     marathi = [line.translate(DEVANAGARI_DIGITS) for line in MARATHI_LINES]
     assert hindi != list(HINDI_LINES) and marathi != list(MARATHI_LINES)
-    tesseract({"hin+eng": hindi, "mar+eng": marathi})
+    tesseract({"hin+eng": hindi, "mar+eng": marathi, (INKSPREAD, "mar+eng"): INKSPREAD_LINES})
     code, records, err = _run(capsys, "--fixtures", str(OCR_SMOKE_DIR))
     assert code == 0, err
-    for record in _by_file(records).values():
+    by_file = _by_file(records)
+    for record in by_file.values():
         assert record["cer_gate"] == 0.0
-        assert record["cer_raw"] > 0.0
         assert record["missing_tokens"] == []  # must_contain is matched after fold_search ("004512")
+    # mr_inkspread has neither digits nor a danda.
+    assert [name for name, record in by_file.items() if record["cer_raw"] > 0.0] == [
+        "hi_clean.pdf",
+        "mr_clean.pdf",
+        "mr_degraded.pdf",
+    ]
 
 
 def test_the_committed_phase_2_manifest_gates_on_the_measured_thresholds(tesseract, capsys):
@@ -250,17 +303,20 @@ def test_the_committed_phase_2_manifest_gates_on_the_measured_thresholds(tessera
     # max_cer = min(0.05, ceil((gate CER + 0.02) * 100) / 100). The tokens are enforced only where the real
     # reading found them all; the degraded page has none. hi_clean's tokens since 2026-11-03 (OB-1): with the
     # Debian hin model it read the cheque number 004512 as 004542, the image's Devanagari model reads every
-    # token (gate CER 0.0058 again, so max_cer stays 0.03).
+    # token (gate CER 0.0058 again, so max_cer stays 0.03). mr_inkspread (OB-33, 2026-12-11): gate CER 0.0153
+    # with the cross-check, so max_cer 0.04, and every token found.
     assert [(f["file"], f["max_cer"], f["enforce_must_contain"]) for f in COMMITTED_MANIFEST["fixtures"]] == [
         ("hi_clean.pdf", 0.03, True),
         ("mr_clean.pdf", 0.03, True),
         ("mr_degraded.pdf", None, False),
+        (INKSPREAD, 0.04, True),
     ]
-    # A poor reading: the line with "न्यायालय" (Hindi) / "न्यायालयात" (Marathi) is lost.
+    # A poor reading: the line with "न्यायालय" (Hindi) / "न्यायालयात" (Marathi) / "बोजा" is lost.
     tesseract(
         {
             "hin+eng": [line for line in HINDI_LINES if "न्यायालय" not in line],
             "mar+eng": [line for line in MARATHI_LINES if "न्यायालयात" not in line],
+            (INKSPREAD, "mar+eng"): [line for line in INKSPREAD_LINES if "बोजा" not in line],
         }
     )
     code, records, err = _run(capsys, "--fixtures", str(OCR_SMOKE_DIR))
@@ -268,19 +324,50 @@ def test_the_committed_phase_2_manifest_gates_on_the_measured_thresholds(tessera
     by_file = _by_file(records)
     assert by_file["hi_clean.pdf"]["missing_tokens"] == ["न्यायालय"]
     assert by_file["mr_clean.pdf"]["missing_tokens"] == ["न्यायालयात"]
+    assert by_file[INKSPREAD]["missing_tokens"] == ["बोजा"]
     assert all(record["cer_gate"] > 0.03 for record in by_file.values())
+    assert by_file[INKSPREAD]["cer_gate"] > 0.04
     assert {name: record["ok"] for name, record in by_file.items()} == {
         "hi_clean.pdf": False,
         "mr_clean.pdf": False,
         "mr_degraded.pdf": True,
+        INKSPREAD: False,
     }
     assert "FAILED hi_clean.pdf: gate CER" in err
     assert "FAILED hi_clean.pdf: tokens not found" in err
     assert "FAILED mr_clean.pdf: tokens not found" in err
+    assert "FAILED mr_inkspread.pdf: gate CER" in err
+    assert "FAILED mr_inkspread.pdf: tokens not found" in err
     # --report-only keeps the phase-1 behaviour: the same reading passes the sanity gates.
     code, records, err = _run(capsys, "--fixtures", str(OCR_SMOKE_DIR), "--report-only")
     assert code == 0, err
     assert all(record["ok"] for record in records)
+
+
+def test_the_cross_check_corrects_va_on_the_ink_spread_page_and_its_gate_needs_it(
+    tesseract, monkeypatch, capsys
+):
+    """OB-33: on mr_inkspread the main reading has ब for three व; the mar_best reading corrects exactly
+    those letters (the real ब of the other tokens stays), so the enforced tokens are found only with the
+    cross-check."""
+    readings = {**FAITHFUL_READINGS, (INKSPREAD, "mar+eng"): INKSPREAD_MAIN_READING}
+    readings[(INKSPREAD, "mar_best+eng")] = INKSPREAD_LINES
+    fake = tesseract(readings)
+    code, records, err = _run(capsys, "--fixtures", str(OCR_SMOKE_DIR))
+    assert code == 0, err
+    page = _by_file(records)[INKSPREAD]
+    assert (page["cer_gate"], page["missing_tokens"], page["ok"]) == (0.0, [], True)
+    assert [call["lang"] for call in fake.calls if call["page"] == INKSPREAD] == ["mar+eng", "mar_best+eng"]
+
+    monkeypatch.setenv("VERDICTUM_OCR_CROSS_CHECK", "false")
+    fake = tesseract(readings)
+    code, records, err = _run(capsys, "--fixtures", str(OCR_SMOKE_DIR))
+    assert code == 1
+    page = _by_file(records)[INKSPREAD]
+    assert page["missing_tokens"] == ["पावती", "वाहनाची", "सुनावणीचे"]
+    assert page["cer_gate"] > 0.0
+    assert "FAILED mr_inkspread.pdf: tokens not found" in err
+    assert "mar_best+eng" not in [call["lang"] for call in fake.calls]
 
 
 @pytest.mark.parametrize(("confidence", "warnings"), [(82.9, ["ocr_low_confidence"]), (83.0, [])])
@@ -406,11 +493,11 @@ def test_missing_language_packs_fail_and_are_logged(tesseract, capsys, caplog):
     with caplog.at_level(logging.WARNING, logger="verdictum.ocr_selftest"):
         code, records, err = _run(capsys, "--fixtures", str(OCR_SMOKE_DIR))
     assert code == 1
-    assert "FAILED Tesseract language packs missing: hin, mar" in err
+    assert "FAILED Tesseract language packs missing: hin, mar, mar_best" in err
     (warning,) = [r for r in caplog.records if r.getMessage() == "ocr.language_pack_missing"]
-    assert warning.missing == ["hin", "mar"]
+    assert warning.missing == ["hin", "mar", "mar_best"]
     assert warning.allowed == "hun+eng+hin+mar"
-    assert len(records) == 3  # the pages are still read and reported
+    assert len(records) == 4  # the pages are still read and reported
 
 
 def test_without_the_tesseract_binary_nothing_runs(tesseract, capsys):
@@ -448,7 +535,7 @@ def test_dot_env_and_other_settings_are_ignored(tesseract, monkeypatch, tmp_path
     fake = tesseract()
     code, _, err = _run(capsys, "--fixtures", str(OCR_SMOKE_DIR))
     assert code == 0, err
-    assert [call["lang"] for call in fake.calls] == ["hin+eng", "mar+eng", "mar+eng"]
+    assert [call["lang"] for call in fake.calls] == PROOF_PAGE_READINGS
     assert sorted(path.name for path in tmp_path.iterdir()) == [".env"]  # nothing written to the cwd
 
 
@@ -520,21 +607,23 @@ def test_tessdata_dir_runs_again_with_that_tessdata_and_compares(tesseract, tmp_
     def reading(lang: str, tessdata: str | None) -> Sequence[str]:
         if lang == "hin+eng":
             return HINDI_LINES if tessdata == prefix else hindi_fast
-        return MARATHI_LINES
+        return INKSPREAD_LINES if fake.page == INKSPREAD else MARATHI_LINES
 
     fake = tesseract(
-        reading, installed=lambda tessdata: ("eng", "hin", "mar") if tessdata == prefix else ALL_MODELS
+        reading,
+        installed=lambda tessdata: ("eng", "hin", "mar", "mar_best") if tessdata == prefix else ALL_MODELS,
     )
     code, records, err = _run(capsys, "--fixtures", str(OCR_SMOKE_DIR), "--tessdata-dir", str(best))
     assert code == 0, err
     runs = [record["run"] for record in records]
-    assert runs == ["default"] * 3 + ["tessdata_dir"] * 3 + ["comparison"] * 3
+    assert runs == ["default"] * 4 + ["tessdata_dir"] * 4 + ["comparison"] * 4
     comparison = _by_file(records, "comparison")["hi_clean.pdf"]
     assert comparison["tessdata_dir"] == prefix
     assert comparison["cer_gate"]["default"] > 0.0
     assert comparison["cer_gate"]["tessdata_dir"] == 0.0
     assert set(comparison["seconds"]) == {"default", "tessdata_dir"}
-    assert [call["tessdata"] for call in fake.calls] == [None] * 3 + [prefix] * 3
+    readings = len(PROOF_PAGE_READINGS)
+    assert [call["tessdata"] for call in fake.calls] == [None] * readings + [prefix] * readings
     assert "TESSDATA_PREFIX" not in os.environ  # only the subprocesses of that run saw it
 
 
@@ -545,9 +634,10 @@ def test_tessdata_dir_restores_an_existing_tessdata_prefix(tesseract, tmp_path, 
     fake = tesseract()
     code, _, err = _run(capsys, "--fixtures", str(OCR_SMOKE_DIR), "--tessdata-dir", str(best))
     assert code == 0, err
-    assert [call["tessdata"] for call in fake.calls] == ["/usr/share/tesseract-ocr/5/tessdata"] * 3 + [
+    readings = len(PROOF_PAGE_READINGS)
+    assert [call["tessdata"] for call in fake.calls] == ["/usr/share/tesseract-ocr/5/tessdata"] * readings + [
         str(best.resolve())
-    ] * 3
+    ] * readings
     assert os.environ["TESSDATA_PREFIX"] == "/usr/share/tesseract-ocr/5/tessdata"
 
 
@@ -558,7 +648,7 @@ def test_tessdata_dir_must_hold_every_model_the_pages_need(tesseract, tmp_path, 
     tesseract(installed=lambda tessdata: ("hin", "mar") if tessdata == prefix else ALL_MODELS)
     code, _, err = _run(capsys, "--fixtures", str(OCR_SMOKE_DIR), "--tessdata-dir", str(best))
     assert code == 1
-    assert f"--tessdata-dir {prefix} lacks the models: eng" in err
+    assert f"--tessdata-dir {prefix} lacks the models: eng, mar_best" in err
 
 
 def test_tessdata_dir_must_exist(tesseract, tmp_path, capsys):
@@ -650,22 +740,30 @@ def _installed_models() -> set[str]:
         return set()
 
 
-def test_real_tesseract_passes_the_self_test(monkeypatch, capsys):
-    if not {"hun", "eng", "hin", "mar"} <= _installed_models():
+def test_real_tesseract_passes_the_self_test(monkeypatch, capsys, tmp_path):
+    installed = _installed_models()
+    if not {"hun", "eng", "hin", "mar"} <= installed:
         pytest.skip(
             "the Tesseract models hun, eng, hin and mar are not all installed (they are in the image)"
         )
     monkeypatch.delenv("VERDICTUM_OCR_LANGUAGES", raising=False)
     monkeypatch.delenv("TESSDATA_PREFIX", raising=False)
-    code, records, err = _run(capsys, "--fixtures", str(OCR_SMOKE_DIR))
+    monkeypatch.delenv("VERDICTUM_OCR_CROSS_CHECK", raising=False)
+    directory, pages = OCR_SMOKE_DIR, ["hi_clean.pdf", "mr_clean.pdf", "mr_degraded.pdf", INKSPREAD]
+    if "mar_best" not in installed:
+        # Without the cross-check model (CI's backend job installs Ubuntu's models and the pinned hin):
+        # the three pages that read the same with and without it, cross-check off. mr_inkspread needs
+        # mar_best; the image has it and CI's container job runs all four pages there (OB-33).
+        monkeypatch.setenv("VERDICTUM_OCR_CROSS_CHECK", "false")
+        pages = pages[:3]
+        directory = _copy_fixtures(tmp_path, pages)
+    code, records, err = _run(capsys, "--fixtures", str(directory))
     print(err)
     for record in records:
         print(json.dumps(record, ensure_ascii=False))
     assert code == 0, err
     assert [(r["file"], r["tesseract"], r["ok"]) for r in records] == [
-        ("hi_clean.pdf", "hin+eng", True),
-        ("mr_clean.pdf", "mar+eng", True),
-        ("mr_degraded.pdf", "mar+eng", True),
+        (page, "hin+eng" if page.startswith("hi_") else "mar+eng", True) for page in pages
     ]
 
 
@@ -686,24 +784,34 @@ def test_the_allow_list_default_is_the_same_everywhere():
     assert re.findall(r"(?m)^VERDICTUM_OCR_LANGUAGES=(.*)$", _read(".env.example")) == [allow_list]
 
 
-def test_the_image_installs_and_checks_the_four_models_and_imports_the_self_test():
+def test_the_image_installs_and_checks_the_five_models_and_imports_the_self_test():
     dockerfile = _read("backend/Dockerfile")
     for code in ("hun", "eng", "mar"):
         assert f"tesseract-ocr-{code}" in dockerfile
     # hin is the pinned Devanagari model of CI (OB-1), not the Debian package: added with its checksum, made
     # readable for uid 10001 (a downloaded file is 0600 otherwise) and checked again. It is added after apt,
     # so that ADD creates no directory (it would get the file's mode 0644, which uid 10001 cannot traverse).
+    # mar_best (OB-33), the tessdata_best mar model of the Marathi cross-check, is added the same way.
     assert "tesseract-ocr-hin" not in dockerfile
     tessdata_hin = "/usr/share/tesseract-ocr/5/tessdata/hin.traineddata"
+    tessdata_mar_best = "/usr/share/tesseract-ocr/5/tessdata/mar_best.traineddata"
     added = re.findall(r"(?m)^ADD --checksum=(\S+) (--chmod=\S+) \\\n\s+(\S+) \\\n\s+(\S+)$", dockerfile)
-    assert added == [(f"sha256:{HINDI_MODEL_SHA256}", "--chmod=644", HINDI_MODEL_URL, tessdata_hin)]
+    assert added == [
+        (f"sha256:{HINDI_MODEL_SHA256}", "--chmod=644", HINDI_MODEL_URL, tessdata_hin),
+        (f"sha256:{MAR_BEST_MODEL_SHA256}", "--chmod=644", MAR_BEST_MODEL_URL, tessdata_mar_best),
+    ]
     assert dockerfile.index("tesseract-ocr-mar") < dockerfile.index("ADD --checksum")
-    check = f'RUN echo "{HINDI_MODEL_SHA256}  {tessdata_hin}" \\\n    | sha256sum -c -'
-    assert dockerfile.index("ADD --checksum") < dockerfile.index(check)
+    check = (
+        "RUN printf '%s\\n' \\\n"
+        f'            "{HINDI_MODEL_SHA256}  {tessdata_hin}" \\\n'
+        f'            "{MAR_BEST_MODEL_SHA256}  {tessdata_mar_best}" \\\n'
+        "    | sha256sum -c -"
+    )
+    assert dockerfile.rindex("ADD --checksum") < dockerfile.index(check)
     # The build fails when a model is missing or unreadable: the list comes from the runtime user.
     listing = "setpriv --reuid=10001 --regid=10001 --clear-groups tesseract --list-langs 2>/dev/null"
     assert f'langs="$({listing})"' in dockerfile
-    loop = "for l in hun eng hin mar; do"
+    loop = "for l in hun eng hin mar mar_best; do"
     assert dockerfile.index(check) < dockerfile.index(listing) < dockerfile.index(loop)
     assert 'python -c "import verdictum.ocr_selftest"' in dockerfile
     # The build-time smoke checks files by path: they must exist (a rename would break the image build).

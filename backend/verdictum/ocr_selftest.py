@@ -74,6 +74,7 @@ from verdictum.services.ingestion.ocr import (
     PageOcr,
     missing_language_packs,
     ocr_languages,
+    resolve_ocr_cross_check,
     resolve_ocr_languages,
 )
 from verdictum.text.scripts import devanagari_share, fold_match, fold_search
@@ -251,7 +252,12 @@ def run_fixture(
     if hashlib.sha256(data).hexdigest() != fixture.sha256 or len(data) != fixture.size_bytes:
         failures.append("the file does not match the sha256 and size_bytes of the manifest")
 
-    ocr = PageOcr(settings, languages=languages, threshold=LOW_CONFIDENCE_THRESHOLDS[language])
+    ocr = PageOcr(
+        settings,
+        languages=languages,
+        threshold=LOW_CONFIDENCE_THRESHOLDS[language],
+        cross_check=resolve_ocr_cross_check(settings, language),
+    )
     started = time.perf_counter()
     try:
         extraction = extract_pdf(data, max_pages=MAX_PAGES, ocr=ocr, language=language)
@@ -471,7 +477,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             needed = {
                 code
                 for fixture in fixtures
-                for code in (resolve_ocr_languages(settings, fixture.content_language) or "").split("+")
+                for languages in (
+                    resolve_ocr_languages(settings, fixture.content_language),
+                    getattr(resolve_ocr_cross_check(settings, fixture.content_language), "languages", None),
+                )
+                for code in (languages or "").split("+")
                 if code
             }
             lacking = sorted(needed - available)

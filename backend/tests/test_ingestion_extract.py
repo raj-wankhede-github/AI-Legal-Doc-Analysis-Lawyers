@@ -67,6 +67,7 @@ from verdictum.services.ingestion.ocr import (
     PageOcr,
     missing_language_packs,
     render_scale,
+    resolve_ocr_cross_check,
     resolve_ocr_languages,
 )
 from verdictum.text.scripts import WORD_RE, deva_fragmentation, devanagari_share, fold_match, fold_search
@@ -544,7 +545,12 @@ def test_english_indian_sample_notice_gets_english_labels():
 
 def test_missing_language_packs(monkeypatch):
     monkeypatch.setattr(ocr_module.pytesseract, "get_languages", lambda config="": ["eng", "hun", "osd"])
-    assert missing_language_packs(_settings(ocr_languages=FULL_ALLOW_LIST)) == ["hin", "mar"]
+    # mar_best: the Marathi cross-check model, a pack of its own while VERDICTUM_OCR_CROSS_CHECK is on.
+    assert missing_language_packs(_settings(ocr_languages=FULL_ALLOW_LIST)) == ["hin", "mar", "mar_best"]
+    assert missing_language_packs(_settings(ocr_languages=FULL_ALLOW_LIST, ocr_cross_check=False)) == [
+        "hin",
+        "mar",
+    ]
     assert missing_language_packs(_settings(ocr_languages="hun+eng")) == []
     assert missing_language_packs(_settings(ocr_engine="none", ocr_languages=FULL_ALLOW_LIST)) == []
 
@@ -1220,8 +1226,13 @@ def _installed_tesseract_languages() -> set[str]:
 @pytest.mark.parametrize("fixture", _ocr_smoke_fixtures(), ids=lambda f: f["file"].removesuffix(".pdf"))
 def test_real_tesseract_reads_devanagari_scans(fixture):
     """The OCR proof pages, judged exactly like ``python -m verdictum.ocr_selftest`` judges them."""
-    if not {"hin", "mar"} <= _installed_tesseract_languages():
+    installed = _installed_tesseract_languages()
+    if not {"hin", "mar"} <= installed:
         pytest.skip("the Tesseract Hindi and Marathi models (hin, mar) are not installed")
+    if fixture["file"] == "mr_inkspread.pdf" and "mar_best" not in installed:
+        # Its tokens need the Marathi cross-check (OB-33). The image has mar_best, and CI's container job
+        # reads the page there with the self-test; CI's backend job has Ubuntu's models and the pinned hin.
+        pytest.skip("mr_inkspread needs the Marathi cross-check model mar_best (it is in the image)")
     data = (OCR_SMOKE_DIR / fixture["file"]).read_bytes()
     assert hashlib.sha256(data).hexdigest() == fixture["sha256"]
     assert len(data) == fixture["size_bytes"]
@@ -1231,6 +1242,8 @@ def test_real_tesseract_reads_devanagari_scans(fixture):
         settings,
         languages=resolve_ocr_languages(settings, language),
         threshold=LOW_CONFIDENCE_THRESHOLDS[language],
+        # As ingestion reads it; where mar_best is missing the cross-check is skipped with a warning.
+        cross_check=resolve_ocr_cross_check(settings, language),
     )
     result = extract_pdf(data, max_pages=5, ocr=ocr, language=language)
     page = result.pages[0]

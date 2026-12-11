@@ -873,6 +873,38 @@ def test_scanned_marathi_memo_uses_marathi_models_and_threshold(app, db, client,
     assert _document(db, document.id).warnings == ["ocr_low_confidence"]
 
 
+def test_scanned_marathi_page_gets_va_corrected_by_the_cross_check(app, db, client, settings, monkeypatch):
+    """The second reading (mar_best) corrects व that the main model read as ब, and nothing else (OB-33)."""
+    settings.ocr_engine = "tesseract"
+    settings.ocr_languages = FULL_ALLOW_LIST
+    assert settings.ocr_cross_check is True  # the default
+    calls: list[str] = []
+    readings = {
+        "mar+eng": ["अर्जदार", "बकील", "बँकेत", "हजर", "होते."],
+        "mar_best+eng": ["अर्जदार", "वकील", "बँकेत", "हजल", "होते."],
+    }
+
+    def fake_image_to_data(image, **kwargs):
+        calls.append(kwargs["lang"])
+        words = readings[kwargs["lang"]]
+        return {
+            "block_num": [1] * len(words),
+            "par_num": [1] * len(words),
+            "line_num": [1] * len(words),
+            "text": words,
+            "conf": [90] * len(words),
+        }
+
+    monkeypatch.setattr(ocr_module.pytesseract, "image_to_data", fake_image_to_data)
+    world = make_world(db, legal_profile="in")
+    document = _ingest(app, db, client, world, IN_MEMO_SCAN_PDF, "mr")
+    assert calls == ["mar+eng", "mar_best+eng"]
+    page = _pages(db, document.id)[0]
+    assert (page.method, page.ocr_confidence) == ("ocr", 90.0)
+    assert page.text == "अर्जदार वकील बँकेत हजर होते."
+    assert document.warnings == []
+
+
 @pytest.mark.parametrize(
     ("language", "expected_models", "label"), [("hu", "hun+eng", "1. oldal"), ("en", "eng", "Page 1")]
 )

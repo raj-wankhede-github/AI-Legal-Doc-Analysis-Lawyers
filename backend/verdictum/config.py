@@ -139,6 +139,10 @@ class Settings(BaseSettings):
     # Tesseract model allow-list (upper bound). Each document is OCR'd only with the models of its content
     # language (services.ingestion.ocr.resolve_ocr_languages), and a bare PageOcr uses the Hungarian models.
     ocr_languages: str = "hun+eng+hin+mar"
+    # A second Tesseract reading of Marathi pages with the mar_best model, which corrects one letter confusion
+    # of the main model (व read as ब) and nothing else (languages.OCR_CROSS_CHECKS). About one more Tesseract
+    # run per scanned Marathi page. Skipped, with a warning, where mar_best is not installed.
+    ocr_cross_check: bool = True
     ocr_vision_fallback: bool = False
 
     # Fixed rupees per US$ for the English, Hindi and Marathi interface, which show money amounts in rupees

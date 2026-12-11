@@ -144,6 +144,32 @@ LOW_CONFIDENCE_THRESHOLDS: Final[Mapping[ContentLanguage, float]] = {
 OCR_DANDA_LANGUAGES: Final[frozenset[ContentLanguage]] = frozenset({"hi"})
 
 
+@dataclass(frozen=True)
+class OcrCrossCheck:
+    """A second Tesseract reading of a page that corrects named letter confusions of the main model only.
+
+    ``model`` is the installed model of the second reading; ``letters`` the (main model's letter, right
+    letter) pairs that may be corrected (services.ingestion.ocr.cross_check_text). Nothing else of the second
+    reading is used: the page text, its lines and its confidence stay those of the main model.
+    """
+
+    model: str
+    letters: tuple[tuple[str, str], ...]
+
+
+# Content languages whose Tesseract page text gets a cross-check (VERDICTUM_OCR_CROSS_CHECK). Marathi: the
+# Debian "fast" mar model reads व as ब where the loop of व is filled in (ink spread of a photocopy or fax, a
+# blurred 150 DPI scan); the tessdata_best mar model, installed in the image as mar_best, reads most of those
+# letters right but more of the other letters wrong (character error rate 3.9 % instead of 3.0 %), so it only
+# decides ब against व. Measured on 2026-12-11 on 159 hand-corrected lines of real Marathi scans (5 pages of an
+# advocate's own files, not in the repository; 26 doubtful letters settled in a blind check): the fast model
+# read 13 of the 152 व as ब; taking व where the best model reads व fixed 10 and changed none of the 88 real ब.
+# Tesseract's Marathi word list instead (ब → व where only the व spelling is a word) turned real ब into व.
+OCR_CROSS_CHECKS: Final[Mapping[ContentLanguage, OcrCrossCheck]] = {
+    "mr": OcrCrossCheck(model="mar_best", letters=(("ब", "व"),)),
+}
+
+
 def tesseract_languages_for(allowed: str, content_language: str) -> str | None:
     """The Tesseract ``-l`` value for ``content_language`` within the deployment allow-list ``allowed``.
 
@@ -159,6 +185,21 @@ def tesseract_languages_for(allowed: str, content_language: str) -> str | None:
     if wanted[0] not in allowed_codes:
         return None
     return "+".join(code for code in wanted if code in allowed_codes)
+
+
+def tesseract_cross_check_for(allowed: str, content_language: str) -> str | None:
+    """The ``-l`` value of the cross-check reading of ``content_language`` (``mr``: ``mar_best+eng``).
+
+    ``None`` when the language has no cross-check or its primary model is not in the allow-list ``allowed``
+    (then Tesseract does not read the document at all). The cross-check model itself is not part of the
+    allow-list: ``VERDICTUM_OCR_CROSS_CHECK`` switches it. The other models of the language are taken as in
+    :func:`tesseract_languages_for`, so both readings see the same languages.
+    """
+    check = OCR_CROSS_CHECKS.get(content_language) if is_content_language(content_language) else None
+    primary = tesseract_languages_for(allowed, content_language)
+    if check is None or primary is None:
+        return None
+    return "+".join((check.model, *primary.split("+")[1:]))
 
 
 def ocr_content_languages(allowed: str, ocr_engine: str) -> list[ContentLanguage]:
@@ -291,6 +332,7 @@ __all__ = [
     "LOW_CONFIDENCE_THRESHOLDS",
     "MISSING_MARKER_KEYWORDS",
     "MONTH_NAMES",
+    "OCR_CROSS_CHECKS",
     "OCR_DANDA_LANGUAGES",
     "OUTPUT_LANGUAGE_NAMES",
     "PAGE_LABEL_TEMPLATES",
@@ -303,6 +345,7 @@ __all__ = [
     "VISION_LANGUAGE_HINTS",
     "ContentLanguage",
     "LegalProfile",
+    "OcrCrossCheck",
     "ProfileSpec",
     "Script",
     "default_language_choices",
@@ -316,4 +359,6 @@ __all__ = [
     "pick_label",
     "profile_spec",
     "prompt_id",
+    "tesseract_cross_check_for",
+    "tesseract_languages_for",
 ]

@@ -15,7 +15,7 @@ from verdictum.ai import model_choice
 from verdictum.config import DEV_MASTER_KEY, Settings, get_settings, override_settings
 from verdictum.languages import tesseract_languages_for
 from verdictum.main import StartupConfigurationError, create_app
-from verdictum.services.ingestion.ocr import PageOcr, resolve_ocr_languages
+from verdictum.services.ingestion.ocr import PageOcr, resolve_ocr_cross_check, resolve_ocr_languages
 
 
 def _strong_key() -> str:
@@ -56,6 +56,22 @@ def test_default_ocr_allow_list_keeps_hungarian_ocr_unchanged(monkeypatch):
     assert resolve_ocr_languages(s, "en") == "eng"
     assert resolve_ocr_languages(s, "hi") == "hin+eng"
     assert resolve_ocr_languages(s, "mr") == "mar+eng"
+
+
+def test_ocr_cross_check_is_on_by_default_for_marathi_only(monkeypatch):
+    """VERDICTUM_OCR_CROSS_CHECK: Marathi scans get a second reading (mar_best+eng); Hungarian OCR stays."""
+    monkeypatch.delenv("VERDICTUM_OCR_CROSS_CHECK", raising=False)
+    monkeypatch.delenv("VERDICTUM_OCR_LANGUAGES", raising=False)
+    s = Settings(_env_file=None, ocr_engine="tesseract")
+    assert s.ocr_cross_check is True
+    assert resolve_ocr_cross_check(s, "mr") is not None
+    assert resolve_ocr_cross_check(s, "mr").languages == "mar_best+eng"  # type: ignore[union-attr]
+    assert [resolve_ocr_cross_check(s, code) for code in ("hu", "en", "hi")] == [None, None, None]
+    assert PageOcr(s).cross_check is None  # a bare PageOcr (Hungarian) never reads twice
+    monkeypatch.setenv("VERDICTUM_OCR_CROSS_CHECK", "false")
+    off = Settings(_env_file=None, ocr_engine="tesseract")
+    assert off.ocr_cross_check is False
+    assert resolve_ocr_cross_check(off, "mr") is None
 
 
 _EFFORT_ENV = {
