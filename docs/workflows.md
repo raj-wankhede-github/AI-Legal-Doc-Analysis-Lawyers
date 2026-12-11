@@ -86,7 +86,7 @@ flowchart LR
     E --> G["Draft from template<br/>one AI call per section"]
     G --> H["Review, edit, revise<br/>every save is a new version"]
     H --> I["In review, then final<br/>owner finalises"]
-    H --> J["Export to Word"]
+    H --> J["Export to Word or PDF"]
     I --> J
 ```
 
@@ -280,16 +280,16 @@ Rules that protect the lawyer's work:
 
 API: `PATCH /api/drafts/{id}` `{status}`. Audited as `draft.status_changed`. See [3.4](#34-draft-review-status).
 
-### 2.11 Export to Word
+### 2.11 Export to Word and PDF
 
 | | |
 |---|---|
 | **Who** | `editor`+. Viewers cannot export. |
-| **API** | `GET /api/drafts/{id}/versions/{n}/export.docx`. Any version can be exported, whatever the draft's status. |
-| **Document** | An editable A4 DOCX (`backend/verdictum/services/docx_export.py`) |
-| **Audit** | `draft.exported` |
+| **API** | `GET /api/drafts/{id}/versions/{n}/export.docx` and, since 2026-12-11, `GET /api/drafts/{id}/versions/{n}/export.pdf`; both take `mode=review` (the default) or `mode=filing`. Any version can be exported, whatever the draft's status. |
+| **Document** | An editable A4 DOCX: the review copy (`backend/verdictum/services/docx_export.py`) or the filing copy (`services/docx_filing.py`, [2.11.1](#2111-the-filing-copy-india-profile)); the PDF is that Word file converted by LibreOffice (`services/pdf_export.py`) |
+| **Audit** | `draft.exported` (version, format, mode and size) |
 
-The exported document contains:
+The review copy contains:
 
 - the firm name in the page header;
 - a highlighted notice "MI által támogatott tervezet – ügyvédi felülvizsgálat szükséges" (AI-assisted draft, review by a lawyer required);
@@ -298,6 +298,64 @@ The exported document contains:
 - missing-information markers in bold red.
 
 Drafts in English, Hindi or Marathi are exported with these texts in their own language (in English: "AI-assisted draft – must be reviewed by an advocate" and "Sources"). A draft generated from a starter template carries an extra notice that an advocate must review it.
+
+Hungarian firms keep the single Word button (*Exportálás Word-be*) and the review copy, unchanged. India-profile firms
+get an *Export* menu instead (since 2026-12-11, `frontend/src/features/drafts/DraftExportMenu.tsx`):
+
+- *Review copy (Word)*, *Review copy (PDF)*, *Filing copy (Word)* and *Filing copy (PDF)*, under a line that explains
+  the difference: the review copy has the AI notice, the review comments and the sources; the filing copy is the clean
+  copy for the court.
+- Before a filing copy downloads, the dialog *Before you download the filing copy* lists the version's missing
+  information and the paragraphs flagged for review (the section and the start of each paragraph): the filing copy
+  prints missing information in red and has no review comments. *Download anyway* goes on; with nothing to list the
+  file downloads at once (`filingCheck.ts`). It warns, it does not block.
+- Where the server has no LibreOffice (`pdf_export: false` in `GET /api/meta`), both PDF items are disabled, with the
+  tooltip "PDF export is not available on this server (LibreOffice is not installed)." The Word items still work.
+- The files are named `<title>_v<n>.docx` or `.pdf`, with `_filing` before the extension for the filing copy.
+
+### 2.11.1 The filing copy (India profile)
+
+The filing copy (`backend/verdictum/services/docx_filing.py`, since 2026-12-11) follows the house style measured on the
+filed papers of one practice before the Debts Recovery Tribunal. The interface offers it to India-profile firms; the
+API makes it for any version (`mode=filing`).
+
+- **Left out:** the title block, the AI notice, header and footer text, page numbers, the sources list, the
+  missing-information list, Word comments and highlights. `[[MISSING: …]]` markers stay, in bold red. The registry's
+  blanks of a paper filed with a new case ("SECURITISATION APPLICATION NO. ______ OF 20__") are ordinary text, not
+  markers, and are printed as they are.
+- **Page and text:** A4 portrait; margins 3.81 cm at the top and bottom, 4.44 cm on the left (binding) and 2.54 cm on
+  the right; header and footer distance 1.27 cm. The Normal style is Times New Roman 14 pt with Nirmala UI in the
+  complex-script slot (Devanagari), justified, 1.5 lines, 0 pt before and 8 pt after; paragraphs are separated by
+  spacing, never by empty paragraphs. The Word language is `en-IN`, plus `hi-IN` or `mr-IN` as the complex-script
+  language of Hindi and Marathi drafts.
+- **Section titles** are printed only when they are written in capitals ("FACTS OF THE CASE", "5. FACTS OF THE
+  CASE"): bold and underlined, centred, or left-aligned when the title starts with a number. A mixed-case title
+  ("Cause title") is an internal label and is not printed, which is why the DRT starter templates write their
+  signature and jurat titles in mixed case ([AI pipeline §12](ai-pipeline.md#12-drafting-and-revision)).
+- **Layout by section key:**
+  - `cause_title…`: the court lines centred and bold; party lines with the role pushed to the right margin by a right
+    tab stop ("…Applicant", "…Respondent No. 1"); "V/s" centred; the document title centred, bold and underlined;
+  - a key containing `signature`: the Place and Date lines at the margin, the rest in the right half;
+  - a key containing `verification` or `jurat`: justified, lines in capitals centred, bold and underlined;
+  - `docket…`: a new page (unless nothing comes before it), in the right half, lines in capitals bold;
+  - a key containing `list_of_dates`: paragraphs "<date> – <event>" (or "<date>: <event>") become a bordered table
+    *Sr. No.* | *Date* | *Particulars of events*;
+  - any other key: a justified body.
+- **Headings inside a section:** a paragraph of at most 120 characters in capitals is centred, bold and underlined.
+  Devanagari has no capital letters, so a Hindi or Marathi paragraph is never taken for a heading.
+- **Numbering:** a paragraph of a body or verification section that starts with a typed marker ("1." "1)" "(1)",
+  "A." "(A)", "a." "a)" "(a)", "i." "(i)") gets real Word list numbering, and the typed marker is removed. A list
+  starts at its typed first value and restarts in every section; a value that does not follow the previous one starts
+  a new list, so the printed number is always the typed one. The number sits at the margin and the text at 1.0 cm; a
+  letter or roman list inside a decimal one is indented one level further.
+- **Untrusted text:** the text of the version (model output, lawyer edits) is written as plain runs; the document
+  properties carry the title and the firm name, no e-mail address and no AI notice.
+
+The PDF is this Word file laid out by LibreOffice. In the api image Liberation Serif stands in for Times New Roman (the
+same metrics) and Noto Sans Devanagari for Nirmala UI (not metric-compatible), so line breaks stay close to Word's
+([Deployment §5.11](deployment.md#511-pdf-export-of-drafts-libreoffice)). Tests: `test_docx_filing.py`,
+`test_pdf_export.py`, `test_drafts_export_api.py`, `features/drafts/__tests__/DraftExportMenu.test.tsx`; in a browser,
+journey 42.
 
 A succeeded analysis run and the questions and answers of a case have Word exports of their own, open to viewers too ([2.6](#26-guided-analysis), [2.7](#27-questions-and-answers)).
 
@@ -563,7 +621,7 @@ The case role is the minimum role needed; higher roles inherit. "Any" means admi
 | Edit, revise or rename a draft | `POST /drafts/{id}/versions`, `/revise`, `PATCH` | any | editor | no (404) |
 | Move a draft between `draft` and `in_review` | `PATCH /api/drafts/{id}` | any | editor | no (404) |
 | Finalise or reopen a final draft | `PATCH /api/drafts/{id}` | any | owner | no (404) |
-| Export a draft version to Word | `GET /api/drafts/{id}/versions/{n}/export.docx` | any | editor | no (404) |
+| Export a draft version to Word or PDF (review or filing copy) | `GET /api/drafts/{id}/versions/{n}/export.docx`, `…/export.pdf` | any | editor | no (404) |
 | Delete a draft | `DELETE /api/drafts/{id}` | any | owner | no (404) |
 | Firm directory, taxonomy, instance info | `GET /api/users/directory`, `/taxonomy`, `/meta` | any | n/a | n/a |
 | Own profile, password, MFA, sessions | `/api/auth/*` | any | n/a | n/a |

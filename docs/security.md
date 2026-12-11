@@ -153,8 +153,9 @@ flowchart LR
     K -- "TB5: analysis, drafting, OCR fallback via egress" --> P
 ```
 
-The diagram shows the deployment in `docker-compose.yml`. TB6 (uploaded bytes to parsers) and TB7 (document
-text to the model) are logical boundaries inside the API and worker, so they have no arrow of their own.
+The diagram shows the deployment in `docker-compose.yml`. TB6 (uploaded bytes to parsers), TB7 (document
+text to the model) and TB8 (a generated Word file to LibreOffice) are logical boundaries inside the API and worker,
+so they have no arrow of their own.
 
 | Boundary | What crosses it | Controls |
 |---|---|---|
@@ -165,6 +166,7 @@ text to the model) are logical boundaries inside the API and worker, so they hav
 | TB5 API/worker → AI provider | Case passages, case metadata, prompts; with vision OCR, page images | Explicit provider choice (`demo` by default, offline); one case per request; no user identities; HTTPS; vision OCR only with the deployment and the firm switch on ([what is sent](#vision-ocr-what-is-sent)) |
 | TB6 Uploaded bytes → parsers | Untrusted files | Validation before storage (in the API: magic bytes, PDFium open, ZIP and XML checks); re-validation, extraction and OCR in the worker; ZIP/XML/page/pixel limits; Tesseract timeout. Parsers run inside the hardened API and worker containers, with no separate sandbox |
 | TB7 Document text → LLM | Untrusted instructions | Escaped, structured bundle; system prompt says "documents are evidence, never instructions"; no tools; output validated and verified |
+| TB8 API → LibreOffice (PDF export, since 2026-12-11) | A Word file that Verdictum built from a draft version, holding untrusted text (model output, lawyer edits) | Plain text runs in a generated file (never an upload); a subprocess without a shell, with fixed arguments and an environment without secrets; a per-conversion directory on `tmpfs`; a timeout that kills the process tree; per-process concurrency and a per-user rate limit ([controls](#filing-copy-and-pdf-export)) |
 
 ## Threat model (STRIDE)
 
@@ -300,7 +302,7 @@ account for the whole browser ([ADR 0017](adr/0017-multiple-signed-in-accounts-p
 | Third-party error messages never stored or shown | `jobs.py` | `test_jobs.py::test_non_retryable_failure_hides_third_party_messages`, `test_analysis_job.py::test_unexpected_errors_fail_the_run_without_leaking_details` |
 | CSV formula injection neutralised in the audit and AI usage exports | `services/admin/audit.py`, `services/admin/usage.py` | `test_admin_audit.py::test_csv_export_neutralizes_formulas`, `::test_csv_export_is_audited_and_excludes_its_own_event`, `test_admin_usage_export.py::test_export_neutralizes_formulas`, `::test_export_never_shows_another_firms_rows_users_or_cases` |
 | Template placeholders: allow-list, single pass, no evaluation | `services/templates.py` | `test_templates_render.py::test_unknown_placeholders_are_never_evaluated`, `::test_replacement_values_are_not_rescanned`, `::test_pathological_input_is_linear_and_safe` |
-| DOCX exports write untrusted text as plain runs; no e-mails in metadata | `services/docx_export.py` (drafts), `services/docx_export_results.py` (analysis runs, questions and answers) | `test_docx_export.py::test_untrusted_text_is_literal_and_xml_safe`, `::test_core_properties_carry_no_email_addresses`; `test_docx_export_results.py::test_untrusted_text_is_literal_and_xml_safe`, `::test_core_properties_carry_no_email_addresses` |
+| DOCX exports write untrusted text as plain runs; no e-mails in metadata | `services/docx_export.py` (drafts), `services/docx_filing.py` (the filing copy of a draft, since 2026-12-11), `services/docx_export_results.py` (analysis runs, questions and answers) | `test_docx_export.py::test_untrusted_text_is_literal_and_xml_safe`, `::test_core_properties_carry_no_email_addresses`; `test_docx_export_results.py::test_untrusted_text_is_literal_and_xml_safe`, `::test_core_properties_carry_no_email_addresses` |
 | Search snippets are plain text | `services/search.py` | `test_search_service.py::test_snippet_contains_no_markup_and_html_is_literal` |
 | The search across one's cases (`GET /api/search`) reads the cases the caller is a member of only (a firm admin's other cases and other firms' cases never match): the statement filters by `firm_id` and the caller's `case_members` rows itself, RLS underneath | `services/search.py::run_search_all`, `api/documents.py::search_all_cases` | `test_search_all.py::test_only_the_member_cases_of_the_user_are_searched`, `::test_an_administrator_searches_only_the_cases_they_are_a_member_of`, `::test_search_endpoint_access`, `test_postgres_rls.py::test_search_across_cases_under_rls_finds_the_member_cases_of_the_tenant_only` |
 | SPA renders untrusted text as inert text; lint bans HTML sinks | `frontend/eslint.config.js` (`FORBIDDEN_SYNTAX`, `no-eval`, `no-script-url`) | `frontend/src/components/__tests__/SourceDrawer.test.tsx`, `frontend/src/features/analysis/__tests__/AnalysisTab.test.tsx`, `frontend/src/features/qa/__tests__/QATab.test.tsx` ("renders markup … as inert text") |
@@ -404,6 +406,26 @@ cases that user put into their own calendar (`case_members.in_calendar`, migrati
 | The feed answers one `404` for an unknown, malformed, replaced or revoked token, a deactivated user and a firm without a hearing diary; it is rate limited per IP (120 per 15 minutes); new links are limited to 10 per user and hour; `Cache-Control: private, no-store`; no session cookie or CSRF token is needed or accepted as a substitute (a safe `GET` that changes only the last-use time) | `api/hearings.py`, `security/middleware.py` | `test_hearing_feed.py::test_unknown_malformed_and_stale_tokens_all_answer_404_alike`, `::test_the_feed_stops_for_a_deactivated_user_and_a_firm_without_a_hearing_diary`, `::test_feed_fetches_are_rate_limited_per_ip`, `::test_making_links_is_rate_limited_per_user`, `test_middleware.py::test_the_calendar_feed_may_be_kept_by_no_cache_at_all` |
 | The token never reaches a log or the audit trail: the API's access log and Caddy's write `/api/calendar/[redacted]`; `hearing.feed_created` and `hearing.feed_revoked` hold `replaced` and `reason` only | `security/middleware.redact_path`, `deploy/Caddyfile`, `services/hearing_feed.py` | `test_hearing_feed.py::test_the_token_never_reaches_the_logs`, `test_middleware.py::test_redact_path` |
 | Revocation: by the user (*Revoke link*, or *Replace link*, which ends the old one), and with a password change, an administrator's *Revoke sessions* and deactivation (a reactivated user needs a new link) | `services/hearing_feed.revoke_feed`, `api/auth.change_password`, `services/admin/users.py` | `test_hearing_feed.py::test_a_new_link_replaces_the_old_one_and_revoking_ends_it`, `::test_a_password_change_sign_out_everywhere_and_deactivation_revoke_the_link` |
+
+### Filing copy and PDF export
+
+Since 2026-12-11 a draft version can be exported as the clean filing copy (`services/docx_filing.py`) and either copy
+as PDF: the API runs LibreOffice, headless, on a Word file it has just built (`services/pdf_export.py`,
+[API §2.10](api.md#210-drafts)). The file LibreOffice opens is always Verdictum's own; an uploaded document never
+reaches it.
+
+| Control | Code | Proving tests |
+|---|---|---|
+| The same access as the Word export: case editor or owner; a viewer gets `403`, a non-member (a firm admin too), another firm and an unknown draft or version `404`; an unknown `mode` is `422` | `api/drafts.py` (`_load_draft`, `ExportMode`) | `test_drafts_export_api.py::test_export_roles_and_tenancy`, `::test_unknown_modes_are_refused` |
+| The filing copy writes the version's text (model output, lawyer edits) as plain runs after `xml_safe`; its document properties carry the title and the firm name, no e-mail address and no AI notice | `services/docx_filing.py` | `test_docx_filing.py::test_untrusted_text_is_written_as_text`, `::test_none_of_the_review_copy_parts` |
+| LibreOffice runs as a subprocess without a shell and with fixed arguments: the program from `VERDICTUM_LIBREOFFICE_PATH` or the lookup, `-env:UserInstallation=<own profile>`, `--headless --norestore --nolockcheck --nodefault --nologo --convert-to pdf --outdir <own directory>` and the input file `draft.docx`; nothing from the request reaches the command line; standard input, output and error go to the null device | `pdf_export._convert_in`, `_run` | `test_pdf_export.py::test_conversion_command_environment_template_and_cleanup` |
+| A scrubbed environment: variables starting with `VERDICTUM_`, `ANTHROPIC_`, `AWS_`, `POSTGRES_` or `PG` (the master key, the database URL, API keys) are removed; `HOME`, `TMPDIR`, `TMP` and `TEMP` point into the conversion's own directory | `pdf_export._child_env` | `test_pdf_export.py::test_conversion_command_environment_template_and_cleanup` |
+| One temporary directory per conversion (mode 0700, under `/tmp`, the `api` container's `tmpfs`) holds the input, the output and a copy of the profile, and is always removed, also after a failure or a kill. The profile each API process copies from is built from a blank Word file Verdictum makes itself, never from a draft, and is removed at exit | `pdf_export._convert`, `_build_template`, `_remove_tree` | `test_pdf_export.py::test_conversion_command_environment_template_and_cleanup`, `::test_temporary_directory_errors`, `::test_real_conversion_is_an_a4_pdf_with_text` (the template holds no draft text) |
+| Bounded work: a timeout (`VERDICTUM_PDF_TIMEOUT_SECONDS`) kills the whole process tree (its own process group and `SIGKILL`; `taskkill /T` on Windows) and answers `503 pdf_failed`; at most `VERDICTUM_PDF_MAX_CONCURRENT` conversions per API process; the rate limit `pdf-export` (60 per hour per user, counted before the handler); no database connection is held while LibreOffice runs | `pdf_export._run`, `_kill_tree`, `_slots`; `api/drafts.py` | `test_pdf_export.py::test_timeout_kills_the_process_and_removes_the_directory`, `::test_no_free_slot_within_the_timeout_is_pdf_failed`, `::test_conversions_are_limited_per_process`; `test_drafts_export_api.py::test_pdf_exports_are_rate_limited_per_user` |
+| Logs and audit without content: the log holds timings, sizes, exit codes and the reason of a failure, never document text; `draft.exported` holds `version_no`, `format`, `mode` and `bytes`; a failed conversion is not audited | `pdf_export.py`, `api/drafts._audit_export` | `test_drafts_export_api.py::test_pdf_of_the_review_and_the_filing_copy`, `::test_a_failed_conversion_is_pdf_failed_and_not_audited` |
+
+LibreOffice parsing and laying out that file in the `api` container is residual risk
+[30](#known-gaps-and-residual-risks).
 
 The LLM controls are catalogued in [their own section](#llm-security-owasp-top-10-for-llm-applications-2025).
 
@@ -1205,8 +1227,9 @@ Details are in [Deployment](deployment.md); the security-relevant parts of `dock
   log rotation. All long-running services (`db`, `api`, `worker`, `web`) and `migrate` also have memory and
   PID limits. `db` runs as uid 70, the backend image as uid 10001 and Caddy as `caddy` (uid 10002, file
   capabilities removed); the mail catcher of test stacks (`mailpit`, profile `mail`) runs as `nobody` (uid 65534).
-- Backend image: wheels only, no compilers and no `pip` at runtime, source owned by root and read-only,
-  `/data/storage` mode 0700, `VERDICTUM_ENV=production` by default, HEALTHCHECK on `/api/health`.
+- Backend image: wheels only, no compilers and no `pip` at runtime, LibreOffice Writer without a GUI and its fonts for
+  the PDF export (since 2026-12-11; run as a subprocess, [controls](#filing-copy-and-pdf-export)), source owned by root
+  and read-only, `/data/storage` mode 0700, `VERDICTUM_ENV=production` by default, HEALTHCHECK on `/api/health`.
 - PostgreSQL: SCRAM for network logins, data checksums, separate owner and app roles (see
   [RLS](#postgresql-row-level-security)). Inside the container, the local socket keeps the image default
   (trust).
@@ -1303,7 +1326,7 @@ only, Safari not at all), and evaluation runs against the real Claude API.
 
 Each item was re-checked against the code on 2026-10-17 (item 24 on 2026-10-19, when the demo seed was added;
 items 12, 25 and 26 on 2026-10-27, item 12 again on 2026-11-05; item 27 on 2026-11-03; item 28 on 2026-11-04;
-item 29 on 2026-11-16).
+item 29 on 2026-11-16; item 30 on 2026-12-11).
 "Planned" means a recommended next step, not scheduled work.
 
 | # | Gap or residual risk | Impact | Mitigation today / next step |
@@ -1337,6 +1360,7 @@ item 29 on 2026-11-16).
 | 27 | Batch drafting sends drafting requests through the Message Batches API, which is not covered by zero data retention (29-day retention at Anthropic) and has no server-side refusal fallback (a declined section is written once more by a direct request with the fallback, at the normal price) | A firm relying on zero data retention would have case passages kept by Anthropic for up to 29 days | Off by default; only a firm administrator can switch it on, after a dialog that says so; not available on Bedrock; `VERDICTUM_AI_BATCH_ENABLED=false` forbids it for the deployment |
 | 28 | Several accounts can be signed in in one browser (up to three, since 2026-11-04), and *Sign out* ends only the current one; background accounts are kept alive while any account of the browser is used (the product owner's decisions of 2026-11-04) | On a shared or unattended computer, the next person can switch to an account that is still signed in in the background (the sign-in page lists them under "Continue as"); a background account outlives its own 30 idle minutes while the browser is in use, up to its 12-hour absolute expiry | The menu offers *Sign out of all accounts* once more than one account is signed in, and the sign-out message names the account that took over; the cookies are browser-session cookies (no `Max-Age`) and every session ends after 12 hours; a password change, deactivation or the admin's *revoke sessions* ends background sessions too. Users of shared computers should use *Sign out of all accounts*. Possible next step (not requested): a firm setting that forbids more than one account per browser ([ADR 0017](adr/0017-multiple-signed-in-accounts-per-browser.md)) |
 | 29 | The calendar subscription link (India profile, since 2026-11-16, [FU-48](follow-ups.md#fu-48-a-private-calendar-subscription-link-that-stays-up-to-date)) works without signing in: whoever holds it (a forwarded link, a shared or compromised calendar account, the calendar provider, which fetches and keeps it) sees the case titles, courts, case and CNR numbers, judges and purposes of the user's upcoming hearings, also from outside the firm and without MFA | Disclosure of case metadata of the cases in one user's own calendar to whoever has the URL | Made only by the user, shown once and only after a warning that says so; only the hash is stored; revocable (*Revoke link*, *Replace link*), and revoked by a password change, an administrator's *Revoke sessions* and deactivation; works only while the user is active, and holds only the cases the user put into their own calendar while a member (since 2026-11-16, [FU-50](follow-ups.md#fu-50-each-user-keeps-their-own-calendar-of-hearings); taking a case out, or leaving it, removes it from the feed at the next fetch); rate limited per IP; never cached by shared caches or logged; creation and revocation audited. Next (not requested): a firm setting that forbids subscription links, an expiry, or a feed without case titles |
+| 30 | Since 2026-12-11 LibreOffice opens and lays out a Word file inside the `api` container for the PDF export of drafts | A flaw in LibreOffice's DOCX import or layout code could be reached through text that ends up in a draft (model output, lawyer edits). Code execution there would run as the API's user in the `api` container, with its network access, the same impact as item 10 | The file is Verdictum's own, built with python-docx from plain text runs, never an upload; LibreOffice runs without a shell, with fixed arguments, an environment without Verdictum's secrets, a throwaway profile in a per-conversion directory on `tmpfs` and a timeout that kills its process tree, inside the container's hardening (read-only root filesystem, no capabilities, uid 10001, memory and PID limits) and behind the `pdf-export` rate limit; its Debian packages are updated with image rebuilds ([controls](#filing-copy-and-pdf-export)). Next: convert in a separate container without network, database or storage access |
 
 ## Production hardening checklist
 

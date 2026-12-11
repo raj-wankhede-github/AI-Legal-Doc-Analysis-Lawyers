@@ -1082,7 +1082,8 @@ conventions of real filed papers, without copying their text, names or figures:
   and the drafting advocate's own details as placeholders. A paper filed with a new case prints the registry's
   blank ("SECURITISATION APPLICATION NO. ______ OF 20__"), which is not a missing-data marker; a paper filed into a
   numbered case prints `{{case.court_case_number}}`. A section title in capitals is printed as a heading in the
-  filing copy, so signature and jurat lines are written in mixed case.
+  filing copy, so signature and jurat lines are written in mixed case (the filing copy's layout rules:
+  [Workflows §2.11.1](workflows.md#2111-the-filing-copy-india-profile)).
 - **AI sections** (parties, facts, grounds, reliefs, interim relief, service, the payment schedule of an
   undertaking) carry the drafting lessons of those papers: only the words of the document, never drafting notes
   (an unknown fact is a `[[MISSING: …]]` marker, a doubt or risk goes into `review_note`); no identity numbers;

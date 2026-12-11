@@ -447,7 +447,7 @@ flowchart TD
     versions[("draft_versions<br/>v1, v2, ... never updated")]
     revise["draft.revise job<br/>targeted AI sections only"]
     manual["apply_manual_edit<br/>manual_edit version"]
-    export["docx_export.build_docx"]
+    export["docx_export.build_docx<br/>docx_filing, pdf_export"]
 
     tpl --> create --> gen
     gen --> fixed
@@ -471,11 +471,13 @@ The first version has source `ai_generate`, revisions `ai_revise`, and lawyer ed
 | Manual edit | Optimistic concurrency on `base_version_no`. Listed paragraphs get new text (empty text removes the paragraph), the review flags are recomputed (`needs_review` marks a paragraph reviewed or flags it by hand; a flag whose only reason was a marker the lawyer has filled in is cleared), and a `manual_edit` version is created | `drafting.apply_manual_edit` | `POST /api/drafts/{draft_id}/versions` (201, or 409 `version_conflict`) |
 | Lifecycle | `draft` → `in_review` → `final`. Only a case owner can finalise a draft or reopen a final one. While a generation is running, the draft cannot be edited, revised, sent to review or finalised; a final draft cannot be edited or revised. Deleting a draft needs the `owner` case role | `drafting.change_status`, `delete_draft` | `PATCH` / `DELETE /api/drafts/{draft_id}` |
 | DOCX export | Editable Word file: A4, firm name in the header, review notice in the footer, `[n]` citation markers, a closing "Források" (sources) list showing verified (✓) and unverified (⚠) quotes, flagged paragraphs highlighted with a Word comment, `[[HIÁNYZÓ]]` markers in bold red. English, Hindi and Marathi drafts (`content.generation.output_language`) get the labels and notice in their language (for example "Sources"), the Word language `en-IN` (plus `hi-IN` or `mr-IN`), Nirmala UI named as the complex-script font (not embedded) and `[[MISSING: …]]` markers; a draft from a starter template carries a notice that an advocate must review it. A succeeded analysis run and a case's questions and answers export the same way, each statement with its support status and sources, the answers with their citation numbers and numbered sources | `services/docx_export.py`; `services/docx_export_results.py` | `GET /api/drafts/{draft_id}/versions/{version_no}/export.docx`, `GET /api/analyses/{analysis_id}/export.docx`, `GET /api/cases/{case_id}/qa/export.docx` |
+| Filing copy and PDF export | Since 2026-12-11: the clean court copy of a draft version (no notice, comments or sources; A4 with the court's margins, Times New Roman 14 pt, layout by section key, typed numbering turned into Word numbering, missing-data markers in red; [Workflows §2.11.1](workflows.md#2111-the-filing-copy-india-profile)), and a PDF of either copy converted by LibreOffice as a subprocess (fixed arguments, no shell, an environment without secrets, a per-conversion directory, a timeout, per-process concurrency). The interface offers them to India-profile firms | `services/docx_filing.py`, `services/pdf_export.py` | `GET /api/drafts/{draft_id}/versions/{version_no}/export.docx?mode=filing`, `GET /api/drafts/{draft_id}/versions/{version_no}/export.pdf` (`mode` `review` or `filing`); `pdf_export` in `GET /api/meta` |
 | Frontend | Draft list and creation, editor with review panel (a paragraph can be marked as reviewed or flagged for review), revision box, version history and diff (`diff` library), unsaved-changes guard; paragraphs and edit fields carry the draft's language as `lang` | `frontend/src/features/drafts/*`, `pages/DraftEditorPage.tsx`, `features/templates/*` | none |
 
 **Owner tests:** `test_templates_api.py`, `test_templates_render.py`, `test_drafts_api.py`, `test_drafts_jobs.py`,
 `test_drafts_lifecycle.py`, `test_drafts_helpers.py`, `test_drafts_demo.py`, `test_docx_export.py`,
-`test_docx_export_results.py` (the analysis and Q&A exports); frontend `features/drafts/__tests__/`,
+`test_docx_export_results.py` (the analysis and Q&A exports), `test_docx_filing.py`, `test_pdf_export.py` and
+`test_drafts_export_api.py` (the filing copy and the PDF export); frontend `features/drafts/__tests__/`,
 `features/templates/__tests__/`, `pages/__tests__/DraftEditorPage.test.tsx`, `pages/__tests__/TemplatePages.test.tsx`.
 
 ---

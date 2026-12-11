@@ -155,7 +155,7 @@ flowchart TB
 |---|---|---|---|---|
 | `web` | Caddy 2 (alpine), static build of the SPA | TLS termination and automatic certificates, Host validation, security headers, upload size limits at the edge, SPA hosting with immutable asset caching, redacted access log | `deploy/Caddyfile`, `frontend/Dockerfile` | One per host |
 | SPA | React 19, Mantine 9, TanStack Query 5, React Router 7, i18next | All screens; cookie-based API client with CSRF header; polling of job-backed resources; English, Hungarian, Hindi and Marathi (the last two machine-translated) | `frontend/src/` | Static files |
-| `api` | Python 3.12, FastAPI, SQLAlchemy 2.1, uvicorn | HTTP API under `/api` (78 operations), authentication and MFA, authorization, upload validation and encryption, search, synchronous Q&A, DOCX export, admin | `backend/verdictum/main.py`, `backend/verdictum/api/` | `WEB_CONCURRENCY` processes; stateless (sessions live in PostgreSQL) |
+| `api` | Python 3.12, FastAPI, SQLAlchemy 2.1, uvicorn | HTTP API under `/api` (78 operations), authentication and MFA, authorization, upload validation and encryption, search, synchronous Q&A, DOCX export and, since 2026-12-11, PDF export through LibreOffice (a child process), admin | `backend/verdictum/main.py`, `backend/verdictum/api/` | `WEB_CONCURRENCY` processes; stateless (sessions live in PostgreSQL) |
 | `worker` | Same image, `python -m verdictum.worker` | Polls the job table; runs `document.ingest`, `analysis.run`, `draft.generate`, `draft.revise`, `draft.email` (the e-mail about a batch draft), `budget_alert.email` (the AI budget alert e-mail, over SMTP when configured), `email_change.notice` (the notice of a changed sign-in address), `hearing.reminder`; recovers stale jobs; housekeeping of rate-limit buckets and old sessions | `backend/verdictum/worker.py`, `backend/verdictum/jobs.py` | More replicas (`FOR UPDATE SKIP LOCKED`) |
 | `migrate` | Same image, Alembic | Applies the schema, RLS policies, the append-only audit trigger and least-privilege grants, then exits | `backend/alembic/` | One-shot per deploy |
 | `db` | PostgreSQL 17 (alpine) | System of record, job queue, rate-limit counters, full-text search per content language (Hungarian, English, Devanagari), RLS | `deploy/postgres/init/01-roles.sh` | Vertically; managed PostgreSQL later |
@@ -513,6 +513,25 @@ source (file, location, quote, verified or not, and whether the document was del
 their citation numbers as on the screen. The texts are the interface's texts of the analysis and Q&A tabs in the
 language of the result (Hungarian for a Hungarian firm, else the case language). Tests:
 `test_docx_export_results.py`.
+
+**Filing copy and PDF** (since 2026-12-11). The same route takes `mode=filing`, and a second route,
+`GET /api/drafts/{draft_id}/versions/{version_no}/export.pdf`, exists for both modes. Both services sit in the API
+process, next to `docx_export.py`, and run synchronously in the request (no job):
+
+- `services/docx_filing.py` builds the filing copy, the clean court copy, from the same version content: no notice,
+  comments or sources; A4 with the court's margins, Times New Roman 14 pt, and a layout chosen by section key (cause
+  title, signature, verification or jurat, docket, list of dates) with typed numbering turned into Word numbering
+  ([Workflows §2.11.1](workflows.md#2111-the-filing-copy-india-profile)).
+- `services/pdf_export.py` converts either Word file to PDF with LibreOffice, run headless as a child process of the
+  API process (the api image contains LibreOffice Writer and substitute fonts). The route builds the DOCX, commits to
+  end the read transaction, converts in the request's worker thread within a per-process semaphore
+  (`VERDICTUM_PDF_MAX_CONCURRENT`) and a timeout, then audits `draft.exported` (`format`, `mode`, `bytes`) and
+  commits. Each conversion has its own temporary directory and LibreOffice profile; the route is rate limited
+  (`pdf-export`, 60 per hour per user).
+
+The interface offers both copies, as Word and PDF, to India-profile firms only; Hungarian firms keep the Word button
+and the review copy. Security controls: [security.md](security.md#filing-copy-and-pdf-export). Tests:
+`test_docx_filing.py`, `test_pdf_export.py`, `test_drafts_export_api.py`.
 
 ### 6.8 Background job lifecycle
 

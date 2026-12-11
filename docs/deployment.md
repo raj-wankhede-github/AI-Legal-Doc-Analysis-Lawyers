@@ -58,7 +58,7 @@ flowchart LR
 |---|---|---|---|---|
 | `db` | `postgres:17-alpine` | System of record, job queue, rate-limit counters, full-text search, Row-Level Security | `data` | `pgdata`, init scripts from `deploy/postgres/init` (read-only) |
 | `migrate` | backend image (`${VERDICTUM_IMAGE_PREFIX}/api:${VERDICTUM_IMAGE_TAG}`) | One-shot: `alembic upgrade head` as the schema-owner role, then exits | `data` | – |
-| `api` | backend image (built from `backend/Dockerfile`) | HTTP API on port 8000, internal only | `data`, `edge` | `storage` |
+| `api` | backend image (built from `backend/Dockerfile`) | HTTP API on port 8000, internal only; converts drafts to PDF with LibreOffice ([§5.11](#511-pdf-export-of-drafts-libreoffice)) | `data`, `edge` | `storage` |
 | `worker` | backend image | `python -m verdictum.worker`: ingestion, OCR, analysis, drafting jobs (also the waiting jobs of batch drafting), AI budget alert and batch-draft e-mails ([§5.10](#510-outgoing-e-mail-smtp)), housekeeping | `data`, `egress` | `storage` |
 | `web` | web image (built from `frontend/Dockerfile` with `deploy/Caddyfile`) | TLS termination, Host validation, security headers, SPA hosting, `/api` reverse proxy | `edge` | `caddy_data`, `caddy_config` |
 | `seed` | backend image, profile `demo` | One-shot, on demand only: `python -m verdictum.seed` loads the fictional demo data ([§9.1](#91-demo-data-evaluation-only)). Refuses production mode | `data` | `storage`, `./samples` (read-only) |
@@ -87,8 +87,8 @@ Security properties of the stack (all from `docker-compose.yml`):
 | Item | Requirement |
 |---|---|
 | OS | A Linux server with Docker Engine and the Compose v2 plugin (`docker compose`). Docker Desktop works for local evaluation on Windows and macOS |
-| Memory | The memory limits of the long-running containers add up to about 4.8 GB (`db` 1 GB, `api` 1.5 GB, `worker` 2 GB, `web` 256 MB); `migrate` (512 MB) runs only briefly. Size the host with headroom above that. Measured in demo mode on 2026-11-06 (Docker Desktop on Windows, the demo seed, then two runs of the 47 browser journeys): about 360 MB in use at rest and at most about 600 MB during the journeys (`api` up to 300 MB, `worker` up to 190 MB while OCR runs, `db` and `web` under 100 MB each); Docker Desktop's virtual machine took about 2.1 GB of the host's memory with the stack running |
-| Disk | PostgreSQL data (extracted text, chunks, results), the encrypted originals in the `storage` volume, Docker images, and local backups. Measured on 2026-11-06: the images take about 1.25 GB (`api` 649 MB, also used by `worker`, `migrate` and `seed`; `web` 173 MB; `postgres:17-alpine` 424 MB); building them locally leaves about 1.9 GB of build cache (`docker builder prune` frees it); the demo data after two runs of the browser journeys took 67 MB of PostgreSQL data and 2 MB of stored documents |
+| Memory | The memory limits of the long-running containers add up to about 4.8 GB (`db` 1 GB, `api` 1.5 GB, `worker` 2 GB, `web` 256 MB); `migrate` (512 MB) runs only briefly. Size the host with headroom above that. Measured in demo mode on 2026-11-06 (Docker Desktop on Windows, the demo seed, then two runs of the 47 browser journeys): about 360 MB in use at rest and at most about 600 MB during the journeys (`api` up to 300 MB, `worker` up to 190 MB while OCR runs, `db` and `web` under 100 MB each); Docker Desktop's virtual machine took about 2.1 GB of the host's memory with the stack running. Since 2026-12-11 a PDF export runs LibreOffice inside `api` (up to four conversions at once with the defaults, [§5.11](#511-pdf-export-of-drafts-libreoffice)); its memory was not part of that measurement |
+| Disk | PostgreSQL data (extracted text, chunks, results), the encrypted originals in the `storage` volume, Docker images, and local backups. Measured on 2026-11-06: the images take about 1.25 GB (`api` 649 MB, also used by `worker`, `migrate` and `seed`; `web` 173 MB; `postgres:17-alpine` 424 MB); building them locally leaves about 1.9 GB of build cache (`docker builder prune` frees it); the demo data after two runs of the browser journeys took 67 MB of PostgreSQL data and 2 MB of stored documents. With LibreOffice Writer and its fonts (since 2026-12-11) the `api` image measured 1.06 GB ([§5.11](#511-pdf-export-of-drafts-libreoffice)) |
 | Network (production) | A DNS `A`/`AAAA` record for the chosen domain pointing at the host; inbound TCP 80 and 443 (and UDP 443 for HTTP/3) open; outbound HTTPS for certificate issuance and, unless the demo provider is used, for the Claude API or Bedrock |
 | Tools for backups | `bash`, `docker` (Compose v2), `tar`, `find`, `sha256sum`; optionally [`age`](https://age-encryption.org) for encrypted backups |
 
@@ -223,6 +223,9 @@ so a container started from the image without compose is in production mode too.
 | `VERDICTUM_HEARING_REMINDERS_ENABLED` | `true` | `true` | E-mail reminders the evening before a hearing and on its morning to the members of its case who have it in their own calendar (India firms only; `services/hearing_reminders.py`) | `true`/`false`. Sent only when e-mail is on (`VERDICTUM_SMTP_HOST`); while off, nothing is queued, so turning it on later still reminds the next day's hearings |
 | `VERDICTUM_HEARING_REMINDER_HOUR` | `18` | `18` | Default local hour from which the worker queues the next day's reminders; a firm administrator can set the firm's own (14 to 22, *Admin › Settings*) | 0 to 23, in the firm's timezone (Asia/Kolkata). The worker checks about every ten minutes; a hearing added later that evening is still reminded |
 | `VERDICTUM_HEARING_MORNING_REMINDER_HOUR` | `8` | `8` | Default local hour from which the worker queues the reminders of the day's hearings that have not started yet (since 2026-11-16, [FU-51](follow-ups.md#fu-51-a-reminder-on-the-morning-of-a-hearing-and-reminder-times-per-firm)); a firm administrator can set the firm's own (5 to 11) or switch the morning reminder off | 0 to 23, in the firm's timezone (Asia/Kolkata). A timed hearing whose time has passed is left out |
+| `VERDICTUM_LIBREOFFICE_PATH` | empty | empty | The LibreOffice program of the PDF export (since 2026-12-11, [§5.11](#511-pdf-export-of-drafts-libreoffice)) | A path, or a name looked up on the `PATH`; when set, nothing else is tried. Empty: `soffice` on the `PATH` (`soffice.com` on Windows), then `C:\Program Files\LibreOffice\program\soffice.com` (Windows) or `/usr/bin/soffice` (Linux; the api image). Not found: no PDF export (`pdf_export: false` in `/api/meta`) |
+| `VERDICTUM_PDF_TIMEOUT_SECONDS` | `60` | `60` | Longest wait for one PDF conversion, and for a free conversion slot | 5 to 600. A conversion that takes longer is stopped (its process tree killed) with `503 pdf_failed` |
+| `VERDICTUM_PDF_MAX_CONCURRENT` | `2` | `2` | PDF conversions running at once per API process | 1 to 16. Up to `VERDICTUM_API_WORKERS` × this value LibreOffice processes can run in `api` at once; size the container's memory for them |
 | `VERDICTUM_WORKER_EMBEDDED` | `false` | `"false"` (fixed) | Run the worker inside the API process | Development convenience only; compose always runs the separate `worker` container |
 | `VERDICTUM_WORKER_POLL_SECONDS` | `2.0` | `2` | Worker poll interval when idle | > 0 and ≤ 300 |
 | `VERDICTUM_LOG_LEVEL` | `INFO` | `INFO` | Log level of the JSON logs | `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` (case-insensitive) |
@@ -457,6 +460,48 @@ Never on a production or shared stack: anyone who reaches the port reads every m
 recipient. A plain `docker compose up` does not start the service (only `--profile mail` does, or naming it on the
 command line). It runs as `nobody` (uid 65534) with the shared hardening, its SMTP port is reachable only on the
 compose network (`egress`, the worker's), and the messages are gone with the container.
+
+### 5.11 PDF export of drafts (LibreOffice)
+
+Since 2026-12-11 a lawyer can export a draft as PDF, the review copy or the filing copy
+([API §2.10](api.md#210-drafts), [Workflows §2.11](workflows.md#211-export-to-word-and-pdf)). The API builds the Word
+file and LibreOffice converts it, without a GUI, as a subprocess of the API process (`services/pdf_export.py`).
+
+- **In the api image:** LibreOffice Writer without a GUI (`libreoffice-writer-nogui`), fontconfig and fonts
+  metric-compatible with those of the Word files: Liberation Serif for Times New Roman (`fonts-liberation2`), Carlito
+  and Caladea for Calibri and Cambria, and the Devanagari files of `fonts-noto-core` (Noto Sans and Noto Serif
+  Devanagari) for the complex-script font Nirmala UI, which no free font matches in metrics.
+  `backend/fontconfig/60-verdictum-fonts.conf` maps the names; the build fails when `soffice` is missing or Times New
+  Roman or Nirmala UI does not map. The `api` image built from this branch on 2026-12-11 measured 1.06 GB
+  (`docker images`); there was no earlier image on that machine to compare with, and LibreOffice and its fonts are
+  estimated at about 350 MB of it, uncompressed (the 649 MB of [§2](#2-host-requirements) was measured on 2026-11-06,
+  before them).
+- **Settings** ([§5.1](#51-application-settings-settings-prefix-verdictum_)): `VERDICTUM_LIBREOFFICE_PATH` (empty: the
+  image's `soffice`), `VERDICTUM_PDF_TIMEOUT_SECONDS` (60) and `VERDICTUM_PDF_MAX_CONCURRENT` (2). Without
+  LibreOffice the PDF export is unavailable: `GET /api/meta` reports `pdf_export: false`, the export menu disables its
+  PDF items and the route answers `503 pdf_unavailable`; the Word export works as before.
+- **Memory and processes:** the limit on concurrent conversions applies per API process, so up to
+  `VERDICTUM_API_WORKERS` × `VERDICTUM_PDF_MAX_CONCURRENT` LibreOffice processes run at once (4 with the defaults),
+  next to the API processes themselves, within the `api` container's `mem_limit` of 1536m and `pids_limit` of 256
+  (LibreOffice starts several threads, which count against the PID limit). At an estimated 150 to 250 MB per
+  conversion (not measured on the stack), four at once take most of the limit: raise `mem_limit` before raising
+  either setting, or lower `VERDICTUM_PDF_MAX_CONCURRENT` on a small host. A request that finds no free slot within
+  the timeout fails with `503 pdf_failed`, like a conversion that takes too long (its process tree is killed).
+- **First conversion per process:** each API process first builds a LibreOffice profile from a blank Word file it
+  makes itself, and every conversion starts from a copy of it, so the first PDF after a start takes noticeably longer
+  (in the code's measurement on Windows about 9 s for a new profile against 4 s for a conversion).
+- **Temporary files:** each conversion uses its own directory under `/tmp` (the `api` container's `tmpfs` of 512 MB)
+  for the input, the output and the profile copy, a few MB, removed afterwards.
+- **Outside Docker:** the API looks for `soffice` on the `PATH` (`soffice.com` on Windows), then
+  `C:\Program Files\LibreOffice\program\soffice.com` or `/usr/bin/soffice`. On a development machine without
+  LibreOffice the PDF items are disabled and the real-LibreOffice test is skipped
+  ([Testing §3.4](testing.md#34-the-real-libreoffice-test-of-the-pdf-export)).
+- **Running natively on Windows, keep `TEMP` short:** LibreOffice on Windows crashes (exit code `0xC0000409`) when
+  its profile directory lies deeper than about 147 characters (measured on 2026-12-11 with LibreOffice 26.8: a path of
+  146 characters converted, one of 150 did not). The API therefore refuses a conversion whose profile path,
+  `<TEMP>\verdictum-pdf-…\profile`, would be longer than 130 characters (`WINDOWS_PROFILE_PATH_LIMIT`), before the
+  draft is written: `503 pdf_failed`, and a log line that gives only the length and says to set `TEMP` to a shorter
+  directory. The usual path under `%TEMP%` has about 65 characters.
 
 ## 6. TLS and the Caddy edge
 
@@ -791,7 +836,7 @@ Verdictum v1 is designed for a single host serving small and mid-sized firms.
 
 | Lever | How | Notes |
 |---|---|---|
-| API processes | `VERDICTUM_API_WORKERS` (default 2) | Sessions, rate limits and jobs live in PostgreSQL, so API processes are stateless. Raise the `api` memory limit accordingly |
+| API processes | `VERDICTUM_API_WORKERS` (default 2) | Sessions, rate limits and jobs live in PostgreSQL, so API processes are stateless. Raise the `api` memory limit accordingly: each process can also run `VERDICTUM_PDF_MAX_CONCURRENT` LibreOffice conversions at once ([§5.11](#511-pdf-export-of-drafts-libreoffice)) |
 | Worker replicas | `docker compose up -d --scale worker=2` | Jobs are claimed with `SELECT … FOR UPDATE SKIP LOCKED`, so several workers do not take the same job. Not load-tested |
 | Database connections | `POSTGRES_APP_CONNECTION_LIMIT` (default 80) | Each backend process has a pool of up to 20 connections (10 + 10 overflow). Keep `20 × (API processes + worker replicas)` plus a margin for CLI runs below the limit: the defaults (2 API processes + 1 worker) need up to 60; two worker replicas would reach 80. The variable is read only when the database is first initialised; on an existing database change it with `ALTER ROLE verdictum_app CONNECTION LIMIT <n>` as the superuser |
 | Database | Raise the `db` memory limit, tune PostgreSQL | Managed PostgreSQL is possible but not part of this compose file |
@@ -901,6 +946,7 @@ Deployment-specific items; the security checklist is in
 | Bedrock dependencies missing from the image | `bedrock` with AWS credentials will fail at the first call | Add `anthropic[bedrock]` (or `boto3`/`botocore`) and test |
 | No hashed lock file for Python dependencies | The backend image resolves the `pyproject.toml` lower bounds at build time (wheels only), so rebuilds can pick up newer versions | Add a hashed lock file (for example `uv` or `pip-tools`) |
 | `VERDICTUM_SEED_PASSWORD` is not passed to the `seed` service | A value in `.env` is ignored; supply the password with `--password-stdin` or `-e VERDICTUM_SEED_PASSWORD` (the public demo password is used only for a localhost `VERDICTUM_PUBLIC_URL`) | Add the variable to the `seed` service's `environment` in `docker-compose.yml` |
+| Memory and threads of the PDF export not measured | Up to four LibreOffice processes at once with the defaults may come close to the `api` container's memory and PID limits ([§5.11](#511-pdf-export-of-drafts-libreoffice)) | Measure `docker stats` during parallel PDF exports on the target host; adjust `mem_limit` or `VERDICTUM_PDF_MAX_CONCURRENT` |
 | Single host only | No shared file storage, no high availability | Object-storage `StorageBackend`, managed PostgreSQL |
 | E-mail sent to a real mail server not exercised | The SMTP code is tested against a fake `smtplib` only; delivery, spam filtering and a provider's STARTTLS or sign-in rules were not observed | Send a test alert through the chosen provider before go-live ([§5.10](#510-outgoing-e-mail-smtp)) |
 | `backups/` not in `.gitignore` | Backups written into the repository folder could be committed by mistake | Use a `VERDICTUM_BACKUP_DIR` outside the repository; add `backups/` to `.gitignore` |

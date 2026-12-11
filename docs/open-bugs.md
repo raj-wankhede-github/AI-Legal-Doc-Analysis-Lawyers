@@ -47,7 +47,8 @@ OB-29 to OB-31 were found on 2026-12-10 in a dry run of the upload checks, text 
 detection (without OCR) over the 1,729 PDF and DOCX files of a real DRT practice, on the laptop where it is kept (no
 file, name or result of it left that laptop; the counts below are the only record). They are to be fixed in the pull
 request that adds her other file types
-([FU-55](follow-ups.md#fu-55-her-other-file-types-word-97-documents-photos-archives-and-larger-pdfs)). OB-28, found on
+([FU-55](follow-ups.md#fu-55-her-other-file-types-word-97-documents-photos-archives-and-larger-pdfs)). OB-32 was found
+on 2026-12-11 in documenting the filing copy and the PDF export. OB-28, found on
 2026-11-17 in the capture of the English screenshots, and OB-27, found on 2026-11-16 in the work on FU-34 to FU-48, were
 fixed at the product owner's decision; OB-22 to OB-26, found the same day in a scan of the interface by hand (the Docker
 stack of `main` in Chrome), were fixed that day (all under "Closed"); the add-on features found in that scan are FU-34
@@ -118,6 +119,27 @@ violation: `ALLOW_LIST` in `frontend/e2e/functional/a11y.spec.ts` is empty.
   document, in all four bundles; or skip lock files when several files are uploaded at once.
 - **Revisit:** in the pull request of
   [FU-55](follow-ups.md#fu-55-her-other-file-types-word-97-documents-photos-archives-and-larger-pdfs).
+
+### OB-32: The audit log calls every draft export "Draft exported (DOCX)", also a PDF and a filing copy
+
+- **Status:** Open.
+- **Found:** 2026-12-11, in documenting the filing copy and the PDF export.
+- **Area:** the audit page of the SPA: `admin:audit.actions.draft_exported` in the four locale bundles,
+  `auditActionKey` in `frontend/src/features/admin/adminUtils.ts`.
+- **Severity:** Low.
+- **Description:** since 2026-12-11 `draft.exported` also records PDF exports and filing copies (details
+  `{version_no, format: "docx" | "pdf", mode: "review" | "filing", bytes}`), but the audit page names the action with
+  the fixed label "Draft exported (DOCX)" ("Tervezet exportálva (DOCX)" in Hungarian), whatever `format` and `mode`
+  say.
+- **Impact:** an administrator reading the audit log sees a PDF export or a filing copy listed as a Word export of
+  the review copy; the stored details and the CSV export are right.
+- **How to reproduce:** in an India-profile firm, export a draft's *Filing copy (PDF)*, then open Administration →
+  Audit log: the entry reads "Draft exported (DOCX)".
+- **Workaround:** the CSV export of the audit log carries the details.
+- **Where it is referenced:** [api.md §5](api.md#5-audit-actions) (the details of `draft.exported`).
+- **Proposed fix:** choose the label from `details.format` and `details.mode` in `auditActionKey` (as for
+  `auth_login_mfa_pending`), with keys in all four bundles, or drop "(DOCX)" from the label.
+- **Revisit:** with the next change of the audit page or of the export.
 
 ## Closed
 

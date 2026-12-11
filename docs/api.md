@@ -212,7 +212,7 @@ Field limits for each endpoint are listed in its details below.
 
 Rate limits use fixed windows stored in the database (`backend/verdictum/security/rate_limit.py`), so they need no Redis.
 
-- **When counted:** the route-level limits (`ai`, `upload`) are counted right after authentication, before the handler runs, so a request that is later rejected (for example with `403` or `409`) still uses up one unit. The other limits are counted inside the handler; the login limits count failed attempts only.
+- **When counted:** the route-level limits (`ai`, `upload`, `pdf-export`) are counted right after authentication, before the handler runs, so a request that is later rejected (for example with `403` or `409`) still uses up one unit. The other limits are counted inside the handler; the login limits count failed attempts only.
 - **When exceeded:** the response is `429` with a `Retry-After` header and `details.retry_after` in seconds.
 - **Switch:** `VERDICTUM_RATE_LIMIT_ENABLED=false` disables these counters. The per-account login lockout keeps working, because it is stored on the user row.
 
@@ -234,6 +234,7 @@ Rate limits use fixed windows stored in the database (`backend/verdictum/securit
 | `hearing-feed:user` | 10 per hour | user | `POST /hearings/feed` | `rate_limited` |
 | `audit-export:user` | 30 per hour | admin | `GET /admin/audit/export.csv` | `rate_limited` |
 | `usage-export:user` | 30 per hour | admin | `GET /admin/usage/export.csv` | `rate_limited` |
+| `pdf-export` | 60 per hour (since 2026-12-11) | user | `GET /drafts/{id}/versions/{n}/export.pdf`, both modes (each request runs LibreOffice; Word exports are not limited) | `rate_limited` |
 
 `too_many_attempts` is reserved for the sign-in path (login, MFA verification). The SPA words it as a temporary account lock, which matches the per-account lockout and, on purpose, the login limits that must not reveal whether an account exists. Invitation acceptance (no account exists yet) and the limits of the signed-in account actions (password change, MFA setup, enable and disable) lock nothing, so they answer `rate_limited`. The SPA shows `Retry-After` as a duration in the UI language, rounded up: seconds under a minute, minutes under 90 minutes, then hours ("try again in 15 minutes").
 
@@ -599,7 +600,7 @@ Router: `backend/verdictum/api/users.py`
 
 - **`GET /api/users/directory`** returns the active users of the caller's firm as `[{id, full_name, email, role}]`. The SPA uses it for the member picker.
 - **`GET /api/taxonomy`** returns the firm's *active* taxonomy items as `{case_types, procedural_stages, objectives}`, each a list of `{key, label_hu, label_en, label_hi, label_mr}` (`label_hi` and `label_mr` may be `null`; for items of the India profile `label_hu` mirrors `label_en`). It also returns `inactive`, the deactivated items grouped the same way: an existing case or template keeps such a key, and the SPA shows its label (in an edit form marked "(inactive)"). Pickers offer only the active lists.
-- **`GET /api/meta`** returns `{version, llm_provider, model, demo_mode, ocr_engine, max_upload_mb, ocr_content_languages, ocr_vision_fallback, usd_inr_rate, email_enabled}`. `email_enabled` (since 2026-11-03) says whether the deployment sends e-mail (`VERDICTUM_SMTP_HOST` set); the notice of a batch draft promises an e-mail only then. The SPA uses it for the demo-mode badge in the header, for the upload size limit and for the hints under the upload language choice. `ocr_content_languages` lists the content languages (`hu`, `en`, `hi`, `mr`) whose primary Tesseract model is in the OCR allow-list `VERDICTUM_OCR_LANGUAGES` (empty unless the OCR engine is Tesseract; an upload hint only, since text-layer PDFs and DOCX need no OCR model). `ocr_vision_fallback` is the deployment-level vision fallback (`VERDICTUM_OCR_VISION_FALLBACK`), whatever the provider: since 2026-11-12 ([FU-30](follow-ups.md#fu-30-the-firms-ai-vision-switch-on-a-test-stack)) the demo provider simulates vision OCR (a fixed demo text per content language, cost $0), so the value is no longer forced to `false` in demo mode; each firm's own switch is `ocr_vision_fallback` of `GET /api/auth/me` and `GET /api/admin/settings`, and AI vision reads a page only while both are on. `usd_inr_rate` (a JSON number, e.g. `95.95`) is the fixed rupees per US$ of `VERDICTUM_USD_INR_RATE`: the English, Hindi and Marathi interface show costs and budgets in rupees at this rate, the Hungarian one in US$. It is display only: every amount of the API (`cost_usd`, `monthly_ai_budget_usd`, the usage report) and of the CSV exports stays in US$.
+- **`GET /api/meta`** returns `{version, llm_provider, model, demo_mode, ocr_engine, max_upload_mb, ocr_content_languages, ocr_vision_fallback, usd_inr_rate, email_enabled, pdf_export}`. `pdf_export` (since 2026-12-11) says whether the server can convert drafts to PDF (LibreOffice found: `VERDICTUM_LIBREOFFICE_PATH`, else `soffice` on the `PATH` or the platform's default install); the export menu of an India-profile firm disables its PDF items otherwise. `email_enabled` (since 2026-11-03) says whether the deployment sends e-mail (`VERDICTUM_SMTP_HOST` set); the notice of a batch draft promises an e-mail only then. The SPA uses it for the demo-mode badge in the header, for the upload size limit and for the hints under the upload language choice. `ocr_content_languages` lists the content languages (`hu`, `en`, `hi`, `mr`) whose primary Tesseract model is in the OCR allow-list `VERDICTUM_OCR_LANGUAGES` (empty unless the OCR engine is Tesseract; an upload hint only, since text-layer PDFs and DOCX need no OCR model). `ocr_vision_fallback` is the deployment-level vision fallback (`VERDICTUM_OCR_VISION_FALLBACK`), whatever the provider: since 2026-11-12 ([FU-30](follow-ups.md#fu-30-the-firms-ai-vision-switch-on-a-test-stack)) the demo provider simulates vision OCR (a fixed demo text per content language, cost $0), so the value is no longer forced to `false` in demo mode; each firm's own switch is `ocr_vision_fallback` of `GET /api/auth/me` and `GET /api/admin/settings`, and AI vision reads a page only while both are on. `usd_inr_rate` (a JSON number, e.g. `95.95`) is the fixed rupees per US$ of `VERDICTUM_USD_INR_RATE`: the English, Hindi and Marathi interface show costs and budgets in rupees at this rate, the Hungarian one in US$. It is display only: every amount of the API (`cost_usd`, `monthly_ai_budget_usd`, the usage report) and of the CSV exports stays in US$.
 
 ### 2.5 Cases and members
 
@@ -1038,7 +1039,7 @@ Router: `backend/verdictum/api/templates.py` · Service: `backend/verdictum/serv
 
 ### 2.10 Drafts
 
-Router: `backend/verdictum/api/drafts.py` · Service and jobs: `backend/verdictum/services/drafting.py` · Export: `backend/verdictum/services/docx_export.py`
+Router: `backend/verdictum/api/drafts.py` · Service and jobs: `backend/verdictum/services/drafting.py` · Export: `backend/verdictum/services/docx_export.py` (review copy), `docx_filing.py` (filing copy), `pdf_export.py` (PDF)
 
 | Method | Path | Access | CSRF | Limit | OK |
 |---|---|---|---|---|---|
@@ -1051,6 +1052,7 @@ Router: `backend/verdictum/api/drafts.py` · Service and jobs: `backend/verdictu
 | PATCH | `/api/drafts/{draft_id}` | Full; case `editor+`; finalising or reopening needs `owner` | yes | — | 200 |
 | DELETE | `/api/drafts/{draft_id}` | Full; case `owner` | yes | — | 204 |
 | GET | `/api/drafts/{draft_id}/versions/{version_no}/export.docx` | Full; case `editor+` | — | — | 200 |
+| GET | `/api/drafts/{draft_id}/versions/{version_no}/export.pdf` | Full; case `editor+` | — | `pdf-export` | 200 |
 
 **`POST /api/cases/{case_id}/drafts`**
 
@@ -1122,10 +1124,21 @@ Router: `backend/verdictum/api/drafts.py` · Service and jobs: `backend/verdictu
 
 **`GET /api/drafts/{draft_id}/versions/{version_no}/export.docx`**
 
+- **Query:** `mode`: `review` (the default: the review copy described below) or, since 2026-12-11, `filing` (the clean copy for the court, below). Any other value, an empty one included, is `422 validation_error`. The SPA of a Hungarian firm asks for the review copy without `mode`, as before; the export menu of an India-profile firm offers both copies ([Workflows §2.11](workflows.md#211-export-to-word-and-pdf)). The API accepts `mode=filing` for every firm.
 - **Returns:** an editable A4 Word document (`application/vnd.openxmlformats-officedocument.wordprocessingml.document`) of any version, whatever the draft's status, as an attachment.
 - **Content:** the firm name in the page header, the review notice "MI által támogatott tervezet – ügyvédi felülvizsgálat szükséges", superscript citation markers with a closing "Források" (sources) list (quote plus verified or not), yellow-highlighted flagged paragraphs with a Word comment explaining the flag, and bold red `[[HIÁNYZÓ: …]]` (missing information) placeholders (`backend/verdictum/services/docx_export.py`).
 - **Languages:** the labels, the notice, dates and page labels follow the draft's language (`content.generation.output_language`; a version without it is Hungarian and exported exactly as above). English, Hindi and Marathi drafts get English, Hindi or Marathi labels (for example "Sources"), the Word language `en-IN` (plus `hi-IN` or `mr-IN`) and Nirmala UI as the complex-script font (named, not embedded); a draft from a starter template carries an extra notice that an advocate must review it. The file is named `<title>_v<n>.docx` (UTF-8 in `filename*`); when the title has nothing usable for the ASCII `filename` (a Devanagari title), that name falls back to `tervezet` for Hungarian drafts and `draft` for the others.
-- **Audit:** `draft.exported`.
+- **Filing copy (`mode=filing`):** the same version without the parts of the review copy: no title block, AI notice, header or footer text, page numbers, sources list, missing-information list, Word comments or highlights; `[[MISSING: …]]` markers stay visible in bold red. A4 with the court's margins, Times New Roman 14 pt, the cause title, signature, verification and docket laid out from the section keys, and typed paragraph numbers turned into Word numbering ([Workflows §2.11.1](workflows.md#2111-the-filing-copy-india-profile); `backend/verdictum/services/docx_filing.py`). The file is named `<title>_v<n>_filing.docx`.
+- **Errors:** `403 forbidden` for a case viewer (viewers read drafts but export nothing); `404 not_found` for a draft of another firm, an unknown draft or version, and a caller who is not a member of the case (a firm administrator too); `422 validation_error` for an unknown `mode`.
+- **Audit:** `draft.exported` with `{version_no, format: "docx", mode, bytes}` (`mode` since 2026-12-11; an export without `mode`, such as every export of a Hungarian firm, is recorded as `review`).
+
+**`GET /api/drafts/{draft_id}/versions/{version_no}/export.pdf`** (since 2026-12-11)
+
+- **Query:** `mode`, as for `export.docx`: `review` (the default) or `filing`.
+- **Returns:** that Word export converted to PDF (`application/pdf`, an attachment with `nosniff`) by LibreOffice without a GUI (`backend/verdictum/services/pdf_export.py`): the page size and margins of the Word file, fonts embedded (in the api image metric-compatible substitutes: Liberation Serif for Times New Roman, Carlito and Caladea for Calibri and Cambria, and Noto Sans Devanagari, which is not metric-compatible, for Nirmala UI). Named `<title>_v<n>.pdf` or `<title>_v<n>_filing.pdf`. The read transaction ends before the conversion starts, so no database connection is held while LibreOffice runs.
+- **Limits:** `pdf-export`, 60 per hour per user ([1.7](#17-rate-limits)); at most `VERDICTUM_PDF_MAX_CONCURRENT` conversions at once per API process, each stopped after `VERDICTUM_PDF_TIMEOUT_SECONDS` ([Deployment §5.11](deployment.md#511-pdf-export-of-drafts-libreoffice)).
+- **Errors:** those of `export.docx`, plus `503 pdf_unavailable` when the server has no LibreOffice (`pdf_export: false` in `GET /api/meta`) and `503 pdf_failed` when the conversion fails, takes longer than the timeout, or finds no free conversion slot within it. A failed conversion is not audited.
+- **Audit:** `draft.exported` with `{version_no, format: "pdf", mode, bytes}` (the size of the PDF).
 
 ### 2.11 Administration (`/api/admin`)
 
@@ -1414,6 +1427,8 @@ Every code that the backend raises in an HTTP response, grouped by area. Unless 
 | `version_conflict` | 409 | `base_version_no` is stale; `details.current_version_no` |
 | `invalid_status_transition` | 409 | Unknown status, or no version yet, or generation running |
 | `unknown_paragraph` | 422 | Paragraph or section id not in the base version; `details.section_key`, `details.paragraph_id` |
+| `pdf_unavailable` | 503 | `GET /api/drafts/{draft_id}/versions/{version_no}/export.pdf` on a server without LibreOffice (`pdf_export: false` in `GET /api/meta`); the Word export still works |
+| `pdf_failed` | 503 | The PDF conversion failed, took longer than `VERDICTUM_PDF_TIMEOUT_SECONDS`, or found no free conversion slot within that time; try again or export the Word file. Not audited |
 
 ---
 
@@ -1474,7 +1489,7 @@ The audit log is append-only. The API has no update or delete endpoint, and on P
 | Cases | `case.created`, `case.updated`, `case.deleted`, `case.member.added`, `case.member.updated`, `case.member.removed`, `case.hearing.added`, `case.hearing.updated`, `case.hearing.deleted`, `hearing.calendar_added`, `hearing.calendar_removed`, `hearing.calendar_downloaded`, `hearing.feed_created`, `hearing.feed_revoked` (India profile) |
 | Documents | `document.uploaded`, `document.downloaded`, `document.deleted`, `document.language_changed` |
 | AI features | `analysis.requested`, `analysis.exported`, `qa.asked`, `qa.exported` |
-| Drafting | `template.created`, `template.updated`, `template.deleted`, `draft.created`, `draft.revised`, `draft.edited`, `draft.updated`, `draft.status_changed`, `draft.exported`, `draft.deleted` |
+| Drafting | `template.created`, `template.updated`, `template.deleted`, `draft.created`, `draft.revised`, `draft.edited`, `draft.updated`, `draft.status_changed`, `draft.exported` (details `{version_no, format, mode, bytes}`: `docx` or `pdf`, `review` or `filing`; the audit page still labels every one "(DOCX)", [OB-32](open-bugs.md#ob-32-the-audit-log-calls-every-draft-export-draft-exported-docx-also-a-pdf-and-a-filing-copy)), `draft.deleted` |
 | Administration | `settings.updated`, `firm.legal_profile_changed`, `firm.defaults_installed`, `firm.ai_model_settings_changed`, `firm.ai_batch_drafting_changed`, `firm.hearing_reminders_changed` (India profile), `taxonomy.created`, `taxonomy.updated`, `job.retried`, `audit.exported`, `usage.exported` |
 | System (no actor) | `firm.ai_budget_threshold_reached` |
 
@@ -1542,7 +1557,7 @@ All tests live in `backend/tests/`. See [Testing](testing.md) for how to run the
 |---|---|
 | Middleware (Origin, body limits, headers, request id) | `test_middleware.py` |
 | Sessions, CSRF, auth dependencies | `test_sessions_csrf.py`, `test_deps.py` |
-| Login, lockout, MFA, account | `test_auth_login.py`, `test_mfa.py`, `test_account.py`, `test_passwords.py` |
+| Login, lockout, MFA, account | `test_auth_login.py`, `test_mfa.py`, `test_account.py`, `test_passwords.py`, `test_advocate_profile.py` (the advocate's details for court papers) |
 | Several accounts in one browser: add, list, switch, sign out with promotion, sign out of all, the 3-account limit, the tampered `vd_accounts` cookie, the stale-tab guard (`409 account_changed`), kept alive by use | `test_switch_account.py`; `test_postgres_switch_account.py` (marked `postgres`: switch, keep-alive, sign-out and sign-out of all across two firms as the RLS-bound application role) |
 | Invitations | `test_invitations.py`, `test_admin_invitations.py` |
 | Directory, taxonomy, meta | `test_users_api.py`, `test_admin_taxonomy.py`, `test_taxonomy_service.py` |
@@ -1551,7 +1566,7 @@ All tests live in `backend/tests/`. See [Testing](testing.md) for how to run the
 | Changing a document's language under concurrency (one winner, one job, the loser gets 409) | `test_postgres_document_language.py` (marked `postgres`) |
 | Analysis | `test_analysis_api.py`, `test_analysis_job.py`, `test_docx_export_results.py` (Word export) |
 | Q&A | `test_qa_api.py`, `test_qa_citations.py`, `test_docx_export_results.py` (Word export) |
-| Templates and drafts | `test_templates_api.py`, `test_drafts_api.py`, `test_drafts_lifecycle.py`, `test_drafts_jobs.py`, `test_docx_export.py` |
+| Templates and drafts | `test_templates_api.py`, `test_drafts_api.py`, `test_drafts_lifecycle.py`, `test_drafts_jobs.py`, `test_docx_export.py`, `test_in_drt_templates.py` (the DRT starter templates), `test_docx_filing.py` (the filing copy), `test_pdf_export.py` (the LibreOffice conversion), `test_drafts_export_api.py` (both export routes: modes, roles, `503` codes, the rate limit, the audit details) |
 | Administration | `test_admin_access.py`, `test_admin_users.py`, `test_admin_settings.py`, `test_admin_ai_settings.py`, `test_admin_usage.py`, `test_admin_usage_export.py`, `test_admin_audit.py`, `test_admin_jobs.py` (shared fixtures in `test_admin_support.py`) |
 | Legal profiles: switch, default installation, idempotence, tenant guard | `test_admin_settings.py`, `test_legal_profiles.py`, `test_postgres_profiles.py` (marked `postgres`: the CLI and a concurrent switch plus install as the RLS-bound application role) |
 | Job queue (claim, retry with backoff, stale locks, the lock heartbeat during long AI calls) | `test_jobs.py`, `test_postgres_job_heartbeat.py` (marked `postgres`) |
