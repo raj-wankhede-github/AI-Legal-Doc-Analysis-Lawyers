@@ -133,6 +133,18 @@ describe('placeholders', () => {
       unknownPlaceholders('{{ case.title }} {{today}} {{7*7}} {{case.__class__}} {{firm.name}} {{7*7}} {% if %}'),
     ).toEqual(['{{7*7}}', '{{case.__class__}}']);
   });
+
+  it('allows the court details of the case and the advocate profile, not look-alikes', () => {
+    const court = '{{case.court_name}} {{case.court_case_number}} {{case.cnr_number}} {{case.judge_name}}';
+    const more = '{{case.filing_date}} {{case.opposing_advocate}} {{advocate.name}} {{advocate.designation}}';
+    const advocate = '{{advocate.enrolment_no}} {{advocate.phone}} {{advocate.email}} {{advocate.office_address}}';
+    expect(unknownPlaceholders(`${court} ${more} ${advocate}`)).toEqual([]);
+    expect(unknownPlaceholders('{{case.judge}} {{advocate.password}} {{advocate}}')).toEqual([
+      '{{case.judge}}',
+      '{{advocate.password}}',
+      '{{advocate}}',
+    ]);
+  });
 });
 
 describe('payload', () => {

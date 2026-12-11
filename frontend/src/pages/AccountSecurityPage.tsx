@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { hasHearingDiary } from '../api/hearings';
 import { useAuth } from '../auth/context';
 import { PageHeader } from '../components/PageHeader';
+import { AdvocateProfileCard } from '../features/account/AdvocateProfileCard';
 import { ChangePasswordCard } from '../features/account/ChangePasswordCard';
 import { HearingRemindersCard } from '../features/account/HearingRemindersCard';
 import { MfaCard } from '../features/account/MfaCard';
@@ -11,8 +12,8 @@ import { ProfileCard } from '../features/account/ProfileCard';
 import { SessionsCard } from '../features/account/SessionsCard';
 
 /**
- * Account security (`/account/security`): profile, password change, the hearing reminders (India
- * profile only), two-step verification and active sessions. While the firm requires MFA and the user is not enrolled, the server only
+ * Account security (`/account/security`): profile, password change, the advocate's details for court
+ * papers and the hearing reminders (India profile only), two-step verification and active sessions. While the firm requires MFA and the user is not enrolled, the server only
  * allows the enrolment endpoints, so only the MFA card is shown (plus an explanation).
  *
  * The children keep fixed positions (conditional slots) so the MFA card — which holds the
@@ -46,6 +47,7 @@ export default function AccountSecurityPage() {
               <ChangePasswordCard email={me.email} />
             </SimpleGrid>
           )}
+          {!enrollmentRequired && me.firm.legal_profile === 'in' && <AdvocateProfileCard />}
           {!enrollmentRequired && hasHearingDiary(me.firm) && <HearingRemindersCard me={me} />}
           <MfaCard me={me} />
           {!enrollmentRequired && <SessionsCard />}

@@ -78,8 +78,9 @@ on Windows (Git for Windows does not include it): then run the target's recipe f
 | OCR self-test | `make ocr-smoke` (builds the api image as `verdictum-indic-verify/api:indic`, runs `python -m verdictum.ocr_selftest` on `samples/ocr-smoke` in it; deletes nothing). Without make: `docker build -t verdictum-indic-verify/api:indic backend`, then `MSYS_NO_PATHCONV=1 docker run --rm --network none --read-only --tmpfs /tmp:size=256m --cap-drop ALL --security-opt no-new-privileges:true -v "$(cd samples/ocr-smoke && pwd -W):/fixtures:ro" verdictum-indic-verify/api:indic python -m verdictum.ocr_selftest --fixtures /fixtures`; remove the image afterwards if it was not there before. With a local Tesseract (`hun`, `eng`, `hin`, `mar`): `cd backend && .venv/Scripts/python -m verdictum.ocr_selftest --fixtures ../samples/ocr-smoke` (`--report-only`: sanity gates only; `--tessdata-dir DIR`: compare other models) |
 | Language smoke test | `python deploy/scripts/smoke_languages.py --base-url http://localhost:8080 --email … --hu-email …` against a running stack (passwords from `VERDICTUM_SMOKE_PASSWORD` and `VERDICTUM_SMOKE_HU_PASSWORD`; it leaves two cases behind) |
 
-The full backend suite takes several minutes (3,116 tests on 2026-11-17; on SQLite only the 87 PostgreSQL-only
-and 7 Tesseract-only tests skip, and any other skip needs a reason). Use `-k` or a test file while iterating, and
+The full backend suite takes several minutes (3,312 tests on 2026-12-11; on SQLite only the 88 PostgreSQL-only
+and 7 Tesseract-only tests skip, and the real LibreOffice conversion where LibreOffice is missing; any other skip
+needs a reason). Use `-k` or a test file while iterating, and
 run the full suites before declaring work done.
 
 ## Non-negotiable invariants

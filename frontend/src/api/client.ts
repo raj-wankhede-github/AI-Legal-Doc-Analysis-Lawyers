@@ -545,7 +545,7 @@ export function saveBlob(blob: Blob, filename: string): void {
 }
 
 /** Convenience: download an API attachment and save it with its server-provided name. */
-export async function downloadAndSave(path: string, fallbackName?: string): Promise<void> {
-  const { blob, filename } = await api.download(path);
+export async function downloadAndSave(path: string, fallbackName?: string, query?: QueryParams): Promise<void> {
+  const { blob, filename } = await api.download(path, query ? { query } : undefined);
   saveBlob(blob, filename === 'download' && fallbackName ? fallbackName : filename);
 }

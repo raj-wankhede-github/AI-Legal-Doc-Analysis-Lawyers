@@ -13,14 +13,14 @@ from tests.test_admin_support import World, audit_events, error_code, make_usage
 from verdictum.errors import AppError
 from verdictum.legal_content.hu_taxonomy import HU_TAXONOMY
 from verdictum.legal_content.in_taxonomy import IN_TAXONOMY
-from verdictum.legal_content.in_templates import IN_TEMPLATES
 from verdictum.models import Firm, TaxonomyItem, Template
+from verdictum.services.legal_profiles import IN_PROFILE_TEMPLATES
 from verdictum.services.template_library import DEFAULT_TEMPLATES
 from verdictum.services.usage import check_budget
 
 HU_SETTINGS = {"legal_profile": "hu", "default_content_language": "hu", "ocr_vision_fallback": True}
 IN_KEYS = [f"{s.kind}:{s.key}" for s in IN_TAXONOMY]
-IN_NAMES = [t["name"] for t in IN_TEMPLATES]
+IN_NAMES = [t["name"] for t in IN_PROFILE_TEMPLATES]  # 9 general and 16 DRT starters
 
 
 @pytest.fixture
@@ -342,7 +342,7 @@ def test_switch_hu_to_in_installs_defaults_and_turns_vision_off(world):
 
     # non-destructive: the Hungarian categories stay; the India ones carry Hindi and Marathi labels
     items = _taxonomy(world)
-    assert len(items) == len(hu_before) + 24
+    assert len(items) == len(hu_before) + 37
     assert all(items[key].label_hu == item.label_hu for key, item in hu_before.items())
     notice = items[("objective", "legal_notice")]
     assert (notice.label_hu, notice.label_en, notice.label_hi, notice.label_mr) == (
@@ -456,8 +456,8 @@ def test_repeated_switches_and_installs_add_nothing_twice(world):
     )
     assert (third.details["taxonomy_keys"], third.details["template_names"]) == ([], [])
     names = [t.name for t in _templates(world)]
-    assert len(names) == len(set(names)) == 9 + 4
-    assert len(_taxonomy(world)) == 14 + 24
+    assert len(names) == len(set(names)) == 25 + 4
+    assert len(_taxonomy(world)) == 14 + 37
 
 
 def test_install_defaults_endpoint_and_audit(world):
@@ -495,7 +495,7 @@ def test_install_defaults_for_an_india_firm(world):
     response = client.post("/api/admin/settings/install-defaults")
     assert response.status_code == 200, response.text
     body = response.json()
-    assert len(body["taxonomy_keys"]) == 24 - 6 and body["template_names"] == IN_NAMES
+    assert len(body["taxonomy_keys"]) == 37 - 6 and body["template_names"] == IN_NAMES
     languages = {t.name: t.language for t in _templates(world, firm)}
     assert languages["कायदेशीर नोटीस – धनादेश अनादर (एनआय कायदा कलम 138) – मराठी"] == "mr"
     assert languages["कानूनी नोटिस – चेक अनादरण (एनआई अधिनियम धारा 138) – हिन्दी"] == "hi"
@@ -525,7 +525,7 @@ def test_a_deactivated_category_never_blocks_a_switch_back(world):
     back = client.patch("/api/admin/settings", json={"legal_profile": "hu"})
     assert back.status_code == 200, back.text
     assert _firm(world).legal_profile == "hu"
-    assert len(_templates(world)) == 9 + 4
+    assert len(_templates(world)) == 25 + 4
     assert _taxonomy(world)[("case_type", "munkajog")].is_active is False
 
 

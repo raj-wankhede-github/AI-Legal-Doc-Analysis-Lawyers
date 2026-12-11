@@ -2,8 +2,14 @@
 
 Fixed-text placeholders (spec §5) are rendered by **plain, single-pass string replacement from an allowlist**:
 
-* only ``{{case.title}}``, ``{{case.reference_no}}``, ``{{case.client_name}}``, ``{{case.opposing_party}}``,
-  ``{{today}}`` and ``{{firm.name}}`` are replaced (whitespace inside the braces is tolerated);
+* only the names of :data:`ALLOWED_PLACEHOLDERS` are replaced (whitespace inside the braces is tolerated):
+  ``{{case.title}}``, ``{{case.reference_no}}``, ``{{case.client_name}}``, ``{{case.opposing_party}}``,
+  ``{{today}}`` and ``{{firm.name}}``; the court details of the case (India profile, revision 0007)
+  ``{{case.court_name}}``, ``{{case.court_case_number}}``, ``{{case.cnr_number}}``, ``{{case.judge_name}}``,
+  ``{{case.filing_date}}`` (a long date in the template language, like ``{{today}}``) and
+  ``{{case.opposing_advocate}}``; and the drafting advocate's profile ``{{advocate.name}}``,
+  ``{{advocate.designation}}``, ``{{advocate.enrolment_no}}``, ``{{advocate.phone}}``, ``{{advocate.email}}``
+  and ``{{advocate.office_address}}`` (2026-12-11, for the DRT templates; the caller passes the profile);
 * anything else that looks like a placeholder (``{{7*7}}``, ``{{case.__class__}}``) is left verbatim and
   reported so the paragraph can be flagged; ``{% … %}`` blocks are plain text;
 * replacement values are never re-scanned, so a case title containing ``{{firm.name}}`` stays literal;
@@ -11,7 +17,8 @@ Fixed-text placeholders (spec §5) are rendered by **plain, single-pass string r
 
 Dates and missing-value markers follow the template's language (``hu``: ``2026. október 20.`` and
 ``[[HIÁNYZÓ: …]]``; ``en``/``hi``/``mr``: ``20 October 2026`` and ``[[MISSING: …]]`` with the description in
-that language). "Today" is the date in the timezone of the firm's legal profile.
+that language). "Today" is the date in the timezone of the firm's legal profile. An empty case field or
+advocate detail becomes such a marker, as for the first six placeholders.
 
 Template language: it must be one of the output languages of the firm's legal profile when it is set or
 changed (Hungarian firms: ``hu`` only). A ``PUT`` that keeps the stored language is accepted even when the
@@ -58,6 +65,8 @@ from verdictum.timeutils import utcnow
 
 # The error code of a permanent delete refused because drafts refer to the template.
 TEMPLATE_IN_USE = "template_in_use"
+# The drafting advocate's details (the keys of the ``advocate`` mapping of placeholder_values()).
+ADVOCATE_FIELDS: tuple[str, ...] = ("name", "designation", "enrolment_no", "phone", "email", "office_address")
 ALLOWED_PLACEHOLDERS: tuple[str, ...] = (
     "case.title",
     "case.reference_no",
@@ -65,6 +74,13 @@ ALLOWED_PLACEHOLDERS: tuple[str, ...] = (
     "case.opposing_party",
     "today",
     "firm.name",
+    "case.court_name",
+    "case.court_case_number",
+    "case.cnr_number",
+    "case.judge_name",
+    "case.filing_date",
+    "case.opposing_advocate",
+    *(f"advocate.{field}" for field in ADVOCATE_FIELDS),
 )
 # A placeholder candidate: ``{{`` + up to 100 characters without braces + ``}}``. Bounded, linear-time.
 _PLACEHOLDER_RE = re.compile(r"\{\{([^{}\n]{0,100})\}\}")
@@ -78,6 +94,18 @@ MISSING_VALUE_LABELS: dict[str, dict[str, str]] = {
         "case.opposing_party": "az ellenérdekű fél neve",
         "firm.name": "az iroda neve",
         "today": "dátum",
+        "case.court_name": "a bíróság neve",
+        "case.court_case_number": "bírósági ügyszám",
+        "case.cnr_number": "CNR-szám",
+        "case.judge_name": "a bíró neve",
+        "case.filing_date": "a benyújtás napja",
+        "case.opposing_advocate": "az ellenérdekű fél jogi képviselőjének neve",
+        "advocate.name": "az ügyvéd neve",
+        "advocate.designation": "az ügyvéd titulusa",
+        "advocate.enrolment_no": "az ügyvéd kamarai nyilvántartási száma",
+        "advocate.phone": "az ügyvéd telefonszáma",
+        "advocate.email": "az ügyvéd e-mail-címe",
+        "advocate.office_address": "az ügyvédi iroda címe",
     },
     "en": {
         "case.title": "case title",
@@ -86,6 +114,18 @@ MISSING_VALUE_LABELS: dict[str, dict[str, str]] = {
         "case.opposing_party": "opposing party's name",
         "firm.name": "firm name",
         "today": "date",
+        "case.court_name": "name of the court",
+        "case.court_case_number": "court case number",
+        "case.cnr_number": "CNR number",
+        "case.judge_name": "name of the judge",
+        "case.filing_date": "filing date",
+        "case.opposing_advocate": "opposing advocate's name",
+        "advocate.name": "advocate's name",
+        "advocate.designation": "advocate's designation",
+        "advocate.enrolment_no": "advocate's enrolment number",
+        "advocate.phone": "advocate's phone number",
+        "advocate.email": "advocate's e-mail address",
+        "advocate.office_address": "advocate's office address",
     },
     "hi": {
         "case.title": "मामले का शीर्षक",
@@ -94,6 +134,18 @@ MISSING_VALUE_LABELS: dict[str, dict[str, str]] = {
         "case.opposing_party": "विरोधी पक्ष का नाम",
         "firm.name": "फर्म का नाम",
         "today": "दिनांक",
+        "case.court_name": "न्यायालय का नाम",
+        "case.court_case_number": "न्यायालय वाद संख्या",
+        "case.cnr_number": "सीएनआर संख्या",
+        "case.judge_name": "न्यायाधीश का नाम",
+        "case.filing_date": "दाखिल करने की तिथि",
+        "case.opposing_advocate": "विरोधी पक्ष के अधिवक्ता का नाम",
+        "advocate.name": "अधिवक्ता का नाम",
+        "advocate.designation": "अधिवक्ता का पदनाम",
+        "advocate.enrolment_no": "अधिवक्ता की नामांकन संख्या",
+        "advocate.phone": "अधिवक्ता का फ़ोन नंबर",
+        "advocate.email": "अधिवक्ता का ई-मेल पता",
+        "advocate.office_address": "अधिवक्ता के कार्यालय का पता",
     },
     "mr": {
         "case.title": "प्रकरणाचे शीर्षक",
@@ -102,6 +154,18 @@ MISSING_VALUE_LABELS: dict[str, dict[str, str]] = {
         "case.opposing_party": "विरुद्ध पक्षाचे नाव",
         "firm.name": "फर्मचे नाव",
         "today": "दिनांक",
+        "case.court_name": "न्यायालयाचे नाव",
+        "case.court_case_number": "न्यायालयीन प्रकरण क्रमांक",
+        "case.cnr_number": "सीएनआर क्रमांक",
+        "case.judge_name": "न्यायाधीशांचे नाव",
+        "case.filing_date": "दाखल केल्याचा दिनांक",
+        "case.opposing_advocate": "विरुद्ध पक्षाच्या वकिलांचे नाव",
+        "advocate.name": "वकिलांचे नाव",
+        "advocate.designation": "वकिलांचे पदनाम",
+        "advocate.enrolment_no": "वकिलांचा सनद क्रमांक",
+        "advocate.phone": "वकिलांचा फोन क्रमांक",
+        "advocate.email": "वकिलांचा ई-मेल पत्ता",
+        "advocate.office_address": "वकिलांच्या कार्यालयाचा पत्ता",
     },
 }
 HU_MONTHS = (
@@ -163,24 +227,42 @@ class RenderedText:
 
 
 def placeholder_values(
-    case: Case, firm: Firm, *, language: str = "hu", today: date | None = None
+    case: Case,
+    firm: Firm,
+    *,
+    language: str = "hu",
+    today: date | None = None,
+    advocate: Mapping[str, str | None] | None = None,
 ) -> dict[str, str | None]:
-    """Values of the allowlisted placeholders (``None`` = not set on the case).
+    """Values of the allowlisted placeholders (``None`` = not set on the case or in the advocate's profile).
 
-    ``{{today}}`` is the firm's local date written in ``language`` (the template's language).
+    ``{{today}}`` is the firm's local date and ``{{case.filing_date}}`` the case's filing date, both written
+    in ``language`` (the template's language). ``advocate`` is the drafting advocate's profile, keyed by
+    :data:`ADVOCATE_FIELDS` (``name``, ``designation``, ``enrolment_no``, ``phone``, ``email``,
+    ``office_address``); a missing or blank detail, or no profile at all, gives ``None``.
     """
 
     def opt(value: str | None) -> str | None:
         return value.strip() if value and value.strip() else None
 
-    return {
+    profile: Mapping[str, str | None] = advocate or {}
+    values: dict[str, str | None] = {
         "case.title": opt(case.title),
         "case.reference_no": opt(case.reference_no),
         "case.client_name": opt(case.client_name),
         "case.opposing_party": opt(case.opposing_party),
         "today": format_date(today or local_today(firm.legal_profile), language),
         "firm.name": opt(firm.name),
+        "case.court_name": opt(case.court_name),
+        "case.court_case_number": opt(case.court_case_number),
+        "case.cnr_number": opt(case.cnr_number),
+        "case.judge_name": opt(case.judge_name),
+        "case.filing_date": format_date(case.filing_date, language) if case.filing_date else None,
+        "case.opposing_advocate": opt(case.opposing_advocate),
     }
+    for field in ADVOCATE_FIELDS:
+        values[f"advocate.{field}"] = opt(profile.get(field))
+    return values
 
 
 def missing_value_label(name: str, language: str = "hu") -> str:
@@ -603,6 +685,7 @@ def install_default_templates(
 
 
 __all__ = [
+    "ADVOCATE_FIELDS",
     "ALLOWED_PLACEHOLDERS",
     "HU_MONTHS",
     "TEMPLATE_IN_USE",

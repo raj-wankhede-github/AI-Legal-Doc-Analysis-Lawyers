@@ -99,6 +99,11 @@ x-verdictum-env: &verdictum-env
   VERDICTUM_HEARING_REMINDERS_ENABLED: ${VERDICTUM_HEARING_REMINDERS_ENABLED:-true}
   VERDICTUM_HEARING_REMINDER_HOUR: ${VERDICTUM_HEARING_REMINDER_HOUR:-18}
   VERDICTUM_HEARING_MORNING_REMINDER_HOUR: ${VERDICTUM_HEARING_MORNING_REMINDER_HOUR:-8}
+  # PDF export of drafts: LibreOffice in the api image (empty path = found on PATH); a conversion that takes
+  # longer than the timeout is stopped; at most VERDICTUM_PDF_MAX_CONCURRENT run at once per API process.
+  VERDICTUM_LIBREOFFICE_PATH: ${VERDICTUM_LIBREOFFICE_PATH:-}
+  VERDICTUM_PDF_TIMEOUT_SECONDS: ${VERDICTUM_PDF_TIMEOUT_SECONDS:-60}
+  VERDICTUM_PDF_MAX_CONCURRENT: ${VERDICTUM_PDF_MAX_CONCURRENT:-2}
   VERDICTUM_WORKER_EMBEDDED: "false"
   VERDICTUM_WORKER_POLL_SECONDS: ${VERDICTUM_WORKER_POLL_SECONDS:-2}
   VERDICTUM_LOG_LEVEL: ${VERDICTUM_LOG_LEVEL:-INFO}
@@ -179,7 +184,8 @@ services:
     volumes:
       - storage:/data/storage
     tmpfs:
-      # Starlette spools multipart uploads here (up to VERDICTUM_MAX_UPLOAD_MB per concurrent upload).
+      # Starlette spools multipart uploads here (up to VERDICTUM_MAX_UPLOAD_MB per concurrent upload); the PDF
+      # export converts in a temporary directory here too (input, output and a LibreOffice profile: a few MB).
       - /tmp:size=512m,mode=1777
     mem_limit: 1536m
     pids_limit: 256

@@ -1,7 +1,9 @@
 """Jurisdiction content packs as plain data: taxonomy seeds, starter templates and their shared wording.
 
-The India pack lives in :mod:`verdictum.legal_content.in_taxonomy` (``IN_TAXONOMY``) and
-:mod:`verdictum.legal_content.in_templates` (``IN_TEMPLATES``). The Hungarian templates stay in
+The India pack lives in :mod:`verdictum.legal_content.in_taxonomy` (``IN_TAXONOMY``),
+:mod:`verdictum.legal_content.in_templates` (``IN_TEMPLATES``, general practice) and
+:mod:`verdictum.legal_content.in_drt_templates` (``IN_DRT_TEMPLATES``, Debts Recovery Tribunal practice),
+built with the helpers of :mod:`verdictum.legal_content.in_builders`. The Hungarian templates stay in
 :mod:`verdictum.services.template_library`. Installing a pack into a firm is the job of
 ``verdictum.services.legal_profiles``; this package holds data only and imports no service or model code.
 

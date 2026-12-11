@@ -23,7 +23,9 @@ backfill goes through the RLS policies one firm at a time, so it works for a sch
 ``BYPASSRLS``. Revision 0011 adds the hearing reminder times (FU-51): the nullable integers
 ``firms.hearing_reminder_hour`` and ``hearing_morning_reminder_hour``, the booleans
 ``firms.hearing_morning_reminders`` and ``users.hearing_reminders_morning`` (``NOT NULL DEFAULT true``) and
-the nullable ``hearings.morning_reminder_queued_at``, and nothing else.
+the nullable ``hearings.morning_reminder_queued_at``, and nothing else. Revision 0012 adds the nullable JSON
+column ``users.advocate_profile`` (the advocate's own details for court papers; JSONB on PostgreSQL), and
+nothing else.
 
 The helpers here are also used by ``test_postgres_rls.py``.
 """
@@ -59,7 +61,7 @@ from verdictum.text.scripts import SEARCH_FOLD_FROM, SEARCH_FOLD_TO, fold_search
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 PG_URL_ENV = "VERDICTUM_TEST_DATABASE_URL"
-HEAD = "0011"
+HEAD = "0012"
 
 # Must mirror alembic/versions/0001_initial.py (asserted against the live catalog below).
 RLS_TABLES = frozenset(
@@ -114,6 +116,8 @@ REMINDER_COLUMNS = {
     ("hearings", "morning_reminder_queued_at"): "TIMESTAMP WITH TIME ZONE",
     ("users", "hearing_reminders_morning"): "BOOLEAN DEFAULT true NOT NULL",
 }
+# The advocate's own details that revision 0012 adds to ``users`` (court-paper templates).
+ADVOCATE_COLUMN = "advocate_profile"
 FTS_INDEX = "ix_chunks_fts"
 FTS_EN = "ix_chunks_fts_en"
 FTS_DEVA = "ix_chunks_fts_deva"
@@ -718,6 +722,23 @@ def test_offline_sql_of_0011_adds_only_the_reminder_time_columns() -> None:
     assert "UPDATE alembic_version SET version_num='0010'" in sql
 
 
+def test_offline_sql_of_0012_adds_only_the_advocate_profile_column() -> None:
+    cfg = alembic_config("postgresql+psycopg://x:y@localhost/x", app_role="app_role_x")
+    command.upgrade(cfg, "0011:0012", sql=True)
+    sql = offline_sql(cfg)
+    assert f"ALTER TABLE users ADD COLUMN {ADVOCATE_COLUMN} JSONB;" in sql
+    assert sql.count("ALTER TABLE") == 1
+    for word in ("CREATE ", "GRANT", "POLICY", "ROW LEVEL SECURITY", "UPDATE users", "CHECK"):
+        assert word not in sql
+    assert "UPDATE alembic_version SET version_num='0012'" in sql
+    cfg = alembic_config("postgresql+psycopg://x:y@localhost/x", app_role="app_role_x")
+    command.downgrade(cfg, "0012:0011", sql=True)
+    sql = offline_sql(cfg)
+    assert f"ALTER TABLE users DROP COLUMN {ADVOCATE_COLUMN};" in sql
+    assert sql.count("ALTER TABLE") == 1 and "REVOKE" not in sql and "DROP TABLE" not in sql
+    assert "UPDATE alembic_version SET version_num='0011'" in sql
+
+
 def test_offline_sql_downgrade_reverses_everything() -> None:
     cfg = alembic_config("postgresql+psycopg://user:pw@db.invalid/verdictum", app_role="app_role_x")
     command.downgrade(cfg, "head:base", sql=True)
@@ -1273,6 +1294,40 @@ def test_sqlite_0011_round_trip_adds_the_reminder_times_and_restores_the_0010_sc
         with engine.connect() as conn:
             assert _flatten(metadata_diffs(conn)) == []
             assert conn.execute(text("SELECT hearing_reminder_hour FROM firms")).scalar_one() is None  # lost
+    finally:
+        reference.dispose()
+        engine.dispose()
+
+
+def test_sqlite_0012_round_trip_adds_the_advocate_profile_and_restores_0011(tmp_path: Path) -> None:
+    reference_cfg, reference = _sqlite(tmp_path, "at_0011.db")
+    cfg, engine = _sqlite(tmp_path, "round_trip_0012.db")
+    try:
+        command.upgrade(reference_cfg, "0011")
+        with reference.connect() as conn:
+            expected = schema_snapshot(conn)
+        command.upgrade(cfg, "0001")
+        with engine.begin() as conn:
+            seed_0001_rows(conn)
+        command.upgrade(cfg, "0012")
+        with engine.begin() as conn:
+            assert user_tables(conn) - {"alembic_version"} == set(expected)  # no new table
+            assert conn.execute(text("SELECT advocate_profile FROM users")).scalar_one() is None  # default
+            snapshot = schema_snapshot(conn)
+            # the batch rebuild keeps the named CHECKs of users
+            assert [name for name, _ in snapshot["users"]["checks"]] == ["ck_users_locale", "ck_users_role"]
+            conn.execute(
+                text("UPDATE users SET advocate_profile = :value"),
+                {"value": '{"name": "Adv. A. Example", "designation": "Advocate, High Court"}'},
+            )
+        command.downgrade(cfg, "0011")
+        with engine.connect() as conn:
+            assert schema_snapshot(conn) == expected
+            assert conn.execute(text("SELECT count(*) FROM users")).scalar_one() == 1
+        command.upgrade(cfg, "head")
+        with engine.connect() as conn:
+            assert _flatten(metadata_diffs(conn)) == []
+            assert conn.execute(text("SELECT advocate_profile FROM users")).scalar_one() is None  # lost
     finally:
         reference.dispose()
         engine.dispose()
@@ -1861,6 +1916,42 @@ def test_postgres_downgrade_0011_restores_the_exact_0010_schema() -> None:
             with engine.connect() as conn:
                 assert (schema_snapshot(conn), pg_catalog_snapshot(conn, app.name)) == expected
                 assert conn.execute(text("SELECT count(*) FROM firms")).scalar_one() == 1
+            command.upgrade(cfg, "head")  # the cycle works again, and the schema matches the models
+            command.check(cfg)
+        finally:
+            reference.dispose()
+            engine.dispose()
+
+
+@pytest.mark.postgres
+def test_postgres_downgrade_0012_restores_the_exact_0011_schema() -> None:
+    with (
+        temporary_roles("vd_mig_app") as (app,),
+        temporary_database(connect_roles=(app,)) as reference_url,
+        temporary_database(connect_roles=(app,)) as db_url,
+    ):
+        command.upgrade(alembic_config(reference_url, app_role=app.name), "0011")
+        cfg = alembic_config(db_url, app_role=app.name)
+        command.upgrade(cfg, "0001")
+        engine = create_engine(db_url, poolclass=NullPool)
+        reference = create_engine(reference_url, poolclass=NullPool)
+        try:
+            with engine.begin() as conn:
+                seed_0001_rows(conn)
+            command.upgrade(cfg, "0012")
+            with engine.begin() as conn:
+                columns = {col["name"]: col for col in inspect(conn).get_columns("users")}
+                assert columns[ADVOCATE_COLUMN]["nullable"] is True
+                assert type(columns[ADVOCATE_COLUMN]["type"]).__name__ == "JSONB"
+                assert conn.execute(text("SELECT advocate_profile FROM users")).scalar_one() is None
+                catalog = pg_catalog_snapshot(conn, app.name)
+                assert ("users", False, False) in catalog["rls"]  # still RLS-exempt
+            command.downgrade(cfg, "0011")
+            with reference.connect() as conn:
+                expected = (schema_snapshot(conn), pg_catalog_snapshot(conn, app.name))
+            with engine.connect() as conn:
+                assert (schema_snapshot(conn), pg_catalog_snapshot(conn, app.name)) == expected
+                assert conn.execute(text("SELECT count(*) FROM users")).scalar_one() == 1
             command.upgrade(cfg, "head")  # the cycle works again, and the schema matches the models
             command.check(cfg)
         finally:

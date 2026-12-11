@@ -14,6 +14,7 @@ from verdictum.models import TaxonomyItem, User
 from verdictum.schemas.common import DirectoryUser, MetaResponse, TaxItem, TaxonomyGroups, TaxonomyResponse
 from verdictum.services import taxonomy
 from verdictum.services.ingestion.ocr import ocr_languages
+from verdictum.services.pdf_export import pdf_export_available
 
 router = APIRouter(tags=["users"])
 
@@ -69,4 +70,5 @@ def get_meta(request: Request, _: AuthContext = Depends(get_auth)) -> MetaRespon
         ocr_vision_fallback=settings.ocr_vision_fallback,
         usd_inr_rate=float(settings.usd_inr_rate),
         email_enabled=settings.mail_enabled,
+        pdf_export=pdf_export_available(settings),
     )

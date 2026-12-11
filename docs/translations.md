@@ -52,18 +52,18 @@ Update the two right-hand columns when a reviewer signs off a namespace (section
 |---|---:|---|---|---|
 | `common` | 159 | navigation (with the account switcher of the user menu and the hearing calendar), roles, statuses, source passages, language names, control labels, AI paused notice | MT, review pending | MT, review pending |
 | `auth` | 64 | sign-in (with *Add another account* and "Continue as"), sign-out messages, two-step verification, invitations | MT, review pending | MT, review pending |
-| `errors` | 99 | API error codes, password rules | MT, review pending | MT, review pending |
-| `cases` | 274 | cases, members, workflow, dashboard, court details, hearing diary and each user's own calendar (India profile) | MT, review pending | MT, review pending |
+| `errors` | 101 | API error codes, password rules | MT, review pending | MT, review pending |
+| `cases` | 317 | cases, members, workflow, dashboard, court details, hearing diary and each user's own calendar (India profile) | MT, review pending | MT, review pending |
 | `documents` | 135 | upload (with the notice of uploads stopped by an account switch), document language, warnings, search, viewer | MT, review pending | MT, review pending |
 | `analysis` | 121 | guided analysis, facts, issues, evidence | MT, review pending | MT, review pending |
 | `qa` | 40 | questions and answers, example questions | MT, review pending | MT, review pending |
-| `drafts` | 193 | drafting, versions, review, revision, comparison, batch mode | MT, review pending | MT, review pending |
-| `templates` | 107 | templates, sections, placeholders, starter templates | MT, review pending | MT, review pending |
-| `admin` | 530 | users, invitations, usage (with the cut-off answers per AI feature and the batch calls), budget notice, audit log (with the AI budget alert, the account switch, new recovery codes, the expired invitation, the ended sign-in lock, the hearing diary, the users' own calendars and the reminder times), jobs (with the job that no longer exists and the hearing reminder), settings, AI model and effort per feature (with the output cap hint), batch drafting, the hearing reminder times (India profile), categories | MT, review pending | MT, review pending |
-| `account` | 102 | profile, password, two-step verification (with new recovery codes), sessions, hearing reminders (India profile) | MT, review pending | MT, review pending |
-| **Total** | **1,824** | | | |
+| `drafts` | 205 | drafting, versions, review, revision, comparison, batch mode, export (review and filing copy) | MT, review pending | MT, review pending |
+| `templates` | 119 | templates, sections, placeholders (with the court and advocate placeholders), starter templates | MT, review pending | MT, review pending |
+| `admin` | 533 | users, invitations, usage (with the cut-off answers per AI feature and the batch calls), budget notice, audit log (with the draft exports by format and copy, the AI budget alert, the account switch, new recovery codes, the expired invitation, the ended sign-in lock, the hearing diary, the users' own calendars and the reminder times), jobs (with the job that no longer exists and the hearing reminder), settings, AI model and effort per feature (with the output cap hint), batch drafting, the hearing reminder times (India profile), categories | MT, review pending | MT, review pending |
+| `account` | 118 | profile, password, two-step verification (with new recovery codes), sessions, hearing reminders and the advocate's details for court papers (India profile) | MT, review pending | MT, review pending |
+| **Total** | **1,912** | | | |
 
-The 1,824 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
+The 1,912 keys are the 1,370 keys of release `b87e2e7`, plus the 72 keys added for the India profile and document
 languages (DESIGN Appendix B), minus `common:languages.coming_soon`, which was removed once Hindi and Marathi became
 selectable, plus `admin:usage.recent.illustrative_model` (2026-10-21: the *illustrative* label of the demo usage rows in
 the UI language), plus 14 keys from the 2026-10-27 UI audit (`auth:logout_failed`, `account:mfa.recovery_file_name`,
@@ -130,26 +130,31 @@ same day (FU-47, listed below), plus the 21 keys of the calendar subscription li
 below), plus the 13 keys of each user's own calendar of the same day (FU-50, listed below), plus the 19 keys of the
 morning reminder and the firm's reminder times of the same day (FU-51, listed below), minus `cases:fields.my_role`, the
 header of the case list's role column, removed on 2026-11-17 (OB-28: the role moved under the case title), plus the 45
-keys of the details from eCourts of 2026-11-17 (FU-47, listed below). Both translations were machine-written on
-2026-10-20 (Hindi by WP2a, Marathi by WP2b); the strings changed on 2026-10-21 for the English default (placeholder
-examples, missing-data marker hints, the illustrative label) were machine-written that day, and so were the Hindi and
-Marathi texts of the 2026-10-27 keys, of `drafts:review.deleted_sources` (2026-10-28; native review pending, like the
-rest) and of the reworded `errors:alert.retry_after` (now a duration such as "15 minutes" instead of seconds),
-`errors:rate_limited` (no longer "wait a moment", which the named wait could contradict) and
-`documents:search.placeholder` (the en, hi and mr texts for a Hungarian-profile firm say how to search instead of naming
-translated terms that cannot match Hungarian documents). The Hindi and Marathi texts of the 4 rupee keys of 2026-10-28
-and of the reworded `admin:usage.budget.disabled` (no longer "USD 0 budget", since these interfaces show rupees) were
-machine-written on 2026-10-28, **native review pending**. So were the Hindi and Marathi texts of the 35 AI model keys of
-2026-10-28 (`admin:ai_models.*`, `admin:audit.actions.firm_ai_model_settings_changed`): machine-written, **native review
-pending**. The Hungarian texts of those keys were written with the English ones; "alaposság" renders *effort*. Model
-names (Claude Opus 5.5, Sonnet 5.5, Haiku 5.5) are product names and are not translated. The Hindi and Marathi texts of
-`common:ai_paused` (2026-10-30) were machine-written, **native review pending**: Hindi "जब तक कोई प्रशासक फ़र्म का AI
-बजट नहीं बढ़ाता, तब तक AI सुविधाएँ रोकी गई हैं।", Marathi "प्रशासक फर्मचे AI अंदाजपत्रक वाढवत नाहीत तोपर्यंत AI
-वैशिष्ट्ये थांबवलेली आहेत." (the Marathi *budget* term अंदाजपत्रक of section 4.1; प्रशासक for *administrator*, as in
-`errors:ai_budget_exceeded`). The Hungarian text was written with the English one. The Hindi and Marathi texts of the 4
-budget notice keys of 2026-10-30 (`admin:usage.budget.notice.*`) are machine-written, **native review pending**; the
-Hungarian ones were written with the English ones and use *MI-költségkeret*, as the lawyers' `errors:ai_budget_exceeded`
-does.
+keys of the details from eCourts of 2026-11-17 (FU-47, listed below), plus the 16 `account:advocate_profile.*` keys of
+the advocate's details for court papers and the 12 `templates:placeholders.*` keys of the court and advocate
+placeholders of 2026-12-11, plus the 14 keys of the filing copy and the PDF export of the same day (the 12
+`drafts:export_menu.*` keys and `errors:pdf_unavailable` and `errors:pdf_failed`; all three listed below), plus the 3
+audit labels of a draft export by format and copy of the same day (OB-32, listed below). The table was
+recounted from the bundles on 2026-12-11: its `cases` row and its total had been 43 keys short (1,824 instead of 1,867
+before that day's keys). Both translations were machine-written on 2026-10-20 (Hindi by WP2a, Marathi by WP2b); the
+strings changed on 2026-10-21 for the English default (placeholder examples, missing-data marker hints, the illustrative
+label) were machine-written that day, and so were the Hindi and Marathi texts of the 2026-10-27 keys, of
+`drafts:review.deleted_sources` (2026-10-28; native review pending, like the rest) and of the reworded
+`errors:alert.retry_after` (now a duration such as "15 minutes" instead of seconds), `errors:rate_limited` (no longer
+"wait a moment", which the named wait could contradict) and `documents:search.placeholder` (the en, hi and mr texts for
+a Hungarian-profile firm say how to search instead of naming translated terms that cannot match Hungarian documents).
+The Hindi and Marathi texts of the 4 rupee keys of 2026-10-28 and of the reworded `admin:usage.budget.disabled` (no
+longer "USD 0 budget", since these interfaces show rupees) were machine-written on 2026-10-28, **native review
+pending**. So were the Hindi and Marathi texts of the 35 AI model keys of 2026-10-28 (`admin:ai_models.*`,
+`admin:audit.actions.firm_ai_model_settings_changed`): machine-written, **native review pending**. The Hungarian texts
+of those keys were written with the English ones; "alaposság" renders *effort*. Model names (Claude Opus 5.5, Sonnet
+5.5, Haiku 5.5) are product names and are not translated. The Hindi and Marathi texts of `common:ai_paused` (2026-10-30)
+were machine-written, **native review pending**: Hindi "जब तक कोई प्रशासक फ़र्म का AI बजट नहीं बढ़ाता, तब तक AI सुविधाएँ
+रोकी गई हैं।", Marathi "प्रशासक फर्मचे AI अंदाजपत्रक वाढवत नाहीत तोपर्यंत AI वैशिष्ट्ये थांबवलेली आहेत." (the Marathi
+*budget* term अंदाजपत्रक of section 4.1; प्रशासक for *administrator*, as in `errors:ai_budget_exceeded`). The Hungarian
+text was written with the English one. The Hindi and Marathi texts of the 4 budget notice keys of 2026-10-30
+(`admin:usage.budget.notice.*`) are machine-written, **native review pending**; the Hungarian ones were written with the
+English ones and use *MI-költségkeret*, as the lawyers' `errors:ai_budget_exceeded` does.
 
 The Hindi and Marathi texts of the 2 AI budget alert keys of 2026-11-02 are machine-written, **native review
 pending**: `admin:audit.actions.firm_ai_budget_threshold_reached` Hindi "मासिक AI बजट का 90% या 100% उपयोग हुआ",
@@ -612,6 +617,128 @@ Marathi "वाचण्यासाठी PDF च्या मांडणी�
 és a számozott pontok külön maradnak; a tárolt szöveg és a források nem változnak." Hindi sentences end with the danda
 and Marathi ones with the full stop.
 
+The Hindi and Marathi texts of the advocate's details for court papers of 2026-12-11 (the card on *Account security*,
+India profile; the 16 `account:advocate_profile.*` keys) are machine-written, **native review pending**; the Hungarian
+ones were written by an agent with the English ones and need a check too. The three examples (`name_placeholder`,
+`designation_placeholder`, `enrolment_no_placeholder`) stay in English in every language, as court papers of the India
+profile are printed in English, and are in `LATIN_ALLOWED_KEYS` of the parity test. `title` ("Your details for court
+papers"): Hindi "न्यायालयीन दस्तावेज़ों के लिए आपका विवरण", Marathi "न्यायालयीन कागदपत्रांसाठी आपला तपशील", Hungarian
+"Adatai a bírósági iratokhoz"; `intro` ("The court-paper templates (Vakil Patra, praecipe, service affidavit, docket …)
+print these details of the advocate who generates the draft."): Hindi "न्यायालयीन दस्तावेज़ों के टेम्पलेट (वकालतनामा,
+प्रेसिपी, तामील शपथपत्र, डॉकेट …) मसौदा बनाने वाले अधिवक्ता का यह विवरण छापते हैं।", Marathi "न्यायालयीन कागदपत्रांचे
+नमुने (वकीलपत्र, प्रेसिपी, बजावणी प्रतिज्ञापत्र, डॉकेट …) मसुदा तयार करणाऱ्या वकिलांचा हा तपशील छापतात.", Hungarian "A
+bírósági iratsablonok (meghatalmazás, sürgetés, kézbesítési nyilatkozat, iratborító …) a tervezetet készítő ügyvéd itt
+megadott adatait nyomtatják."; `loading` ("Loading your details"): Hindi "आपका विवरण लोड हो रहा है", Marathi "आपला तपशील
+लोड होत आहे", Hungarian "Adatok betöltése"; `name` ("Name as printed"): Hindi "छपने वाला नाम", Marathi "छापायचे नाव",
+Hungarian "Név a nyomtatványon"; `name_placeholder` ("ADV. A. B. SURNAME"): Hindi "ADV. A. B. SURNAME", Marathi "ADV. A.
+B. SURNAME", Hungarian "ADV. A. B. SURNAME"; `designation` ("Designation"): Hindi "पदनाम", Marathi "पदनाम", Hungarian
+"Megnevezés"; `designation_placeholder` ("Advocate, High Court"): Hindi "Advocate, High Court", Marathi "Advocate, High
+Court", Hungarian "Advocate, High Court"; `enrolment_no` ("Bar Council enrolment number"): Hindi "बार काउंसिल नामांकन
+संख्या", Marathi "बार कौन्सिल नोंदणी क्रमांक", Hungarian "Ügyvédi kamarai nyilvántartási szám";
+`enrolment_no_placeholder` ("MAH/1234/2020"): Hindi "MAH/1234/2020", Marathi "MAH/1234/2020", Hungarian "MAH/1234/2020";
+`phone` ("Mobile number(s)"): Hindi "मोबाइल नंबर", Marathi "मोबाइल क्रमांक", Hungarian "Mobilszám(ok)"; `email` ("E-mail
+for court papers"): Hindi "न्यायालयीन दस्तावेज़ों के लिए ई-मेल", Marathi "न्यायालयीन कागदपत्रांसाठी ई-मेल", Hungarian
+"E-mail-cím a bírósági iratokhoz"; `office_address` ("Office address"): Hindi "कार्यालय का पता", Marathi "कार्यालयाचा
+पत्ता", Hungarian "Irodacím"; `hint` ("A field you leave empty is marked as missing information in new drafts. Changes
+apply to drafts generated after saving."): Hindi "खाली छोड़ा गया फ़ील्ड नए मसौदों में अनुपलब्ध जानकारी के रूप में
+चिह्नित होता है। बदलाव सहेजने के बाद बने मसौदों पर लागू होते हैं।", Marathi "रिकामे ठेवलेले क्षेत्र नवीन मसुद्यांमध्ये
+अनुपलब्ध माहिती म्हणून दाखवले जाते. बदल जतन केल्यानंतर तयार होणाऱ्या मसुद्यांना लागू होतात.", Hungarian "Az üresen
+hagyott mező az új tervezetekben hiányzó adatként jelenik meg. A változás a mentés után készülő tervezetekre
+vonatkozik."; `too_long` ("This is too long."): Hindi "यह बहुत लंबा है।", Marathi "हे खूप मोठे आहे.", Hungarian "Túl
+hosszú."; `save` ("Save details"): Hindi "विवरण सहेजें", Marathi "तपशील जतन करा", Hungarian "Adatok mentése"; `saved`
+("Your details for court papers were saved."): Hindi "न्यायालयीन दस्तावेज़ों के लिए आपका विवरण सहेजा गया।", Marathi
+"न्यायालयीन कागदपत्रांसाठी आपला तपशील जतन झाला.", Hungarian "A bírósági iratokhoz használt adatai elmentve.". Hindi
+sentences end with the danda and Marathi ones with the full stop.
+
+The Hindi and Marathi help-card labels of the twelve placeholders added on 2026-12-11 (the case's court details and the
+drafting advocate's own details, `templates:placeholders.*`) are machine-written, **native review pending**, as are the
+Hungarian ones (written by an agent). `case_court_name` ("Name of the court (court details of the case)"): Hindi
+"न्यायालय का नाम (मामले का न्यायालय विवरण)", Marathi "न्यायालयाचे नाव (प्रकरणाचा न्यायालय तपशील)", Hungarian "A bíróság
+neve (az ügy bírósági adatai)"; `case_court_case_number` ("Court case number"): Hindi "न्यायालय वाद संख्या", Marathi
+"न्यायालयीन प्रकरण क्रमांक", Hungarian "Bírósági ügyszám"; `case_cnr_number` ("CNR number"): Hindi "सीएनआर संख्या",
+Marathi "सीएनआर क्रमांक", Hungarian "CNR-szám"; `case_judge_name` ("Name of the judge"): Hindi "न्यायाधीश का नाम",
+Marathi "न्यायाधीशांचे नाव", Hungarian "A bíró neve"; `case_filing_date` ("Filing date, in the template's language"):
+Hindi "दाखिल करने की तिथि, टेम्पलेट की भाषा में", Marathi "दाखल केल्याचा दिनांक, नमुन्याच्या भाषेत", Hungarian "A
+benyújtás napja, a sablon nyelvén"; `case_opposing_advocate` ("Opposing advocate"): Hindi "विरोधी पक्ष के अधिवक्ता",
+Marathi "विरुद्ध पक्षाचे वकील", Hungarian "Az ellenérdekű fél jogi képviselője"; `advocate_name` ("Advocate's name
+(advocate profile)"): Hindi "अधिवक्ता का नाम (अधिवक्ता प्रोफ़ाइल)", Marathi "वकिलांचे नाव (वकील प्रोफाइल)", Hungarian
+"Az ügyvéd neve (ügyvédi profil)"; `advocate_designation` ("Advocate's designation (advocate profile)"): Hindi "अधिवक्ता
+का पदनाम (अधिवक्ता प्रोफ़ाइल)", Marathi "वकिलांचे पदनाम (वकील प्रोफाइल)", Hungarian "Az ügyvéd titulusa (ügyvédi
+profil)"; `advocate_enrolment_no` ("Advocate's enrolment number (advocate profile)"): Hindi "अधिवक्ता की नामांकन संख्या
+(अधिवक्ता प्रोफ़ाइल)", Marathi "वकिलांचा सनद क्रमांक (वकील प्रोफाइल)", Hungarian "Az ügyvéd kamarai nyilvántartási száma
+(ügyvédi profil)"; `advocate_phone` ("Advocate's phone number (advocate profile)"): Hindi "अधिवक्ता का फ़ोन नंबर
+(अधिवक्ता प्रोफ़ाइल)", Marathi "वकिलांचा फोन क्रमांक (वकील प्रोफाइल)", Hungarian "Az ügyvéd telefonszáma (ügyvédi
+profil)"; `advocate_email` ("Advocate's e-mail address (advocate profile)"): Hindi "अधिवक्ता का ई-मेल पता (अधिवक्ता
+प्रोफ़ाइल)", Marathi "वकिलांचा ई-मेल पत्ता (वकील प्रोफाइल)", Hungarian "Az ügyvéd e-mail-címe (ügyvédi profil)";
+`advocate_office_address` ("Advocate's office address (advocate profile)"): Hindi "अधिवक्ता के कार्यालय का पता (अधिवक्ता
+प्रोफ़ाइल)", Marathi "वकिलांच्या कार्यालयाचा पत्ता (वकील प्रोफाइल)", Hungarian "Az ügyvédi iroda címe (ügyvédi profil)".
+
+The missing-data labels of those twelve placeholders (`MISSING_VALUE_LABELS` in
+`backend/verdictum/services/templates.py`, printed in a draft as `[[MISSING: …]]`, or `[[HIÁNYZÓ: …]]` in a Hungarian
+template, when the value is empty) are not interface texts but are machine-written in the same way, **native review
+pending**: `case.court_name` ("name of the court"): Hindi "न्यायालय का नाम", Marathi "न्यायालयाचे नाव", Hungarian "a
+bíróság neve"; `case.court_case_number` ("court case number"): Hindi "न्यायालय वाद संख्या", Marathi "न्यायालयीन प्रकरण
+क्रमांक", Hungarian "bírósági ügyszám"; `case.cnr_number` ("CNR number"): Hindi "सीएनआर संख्या", Marathi "सीएनआर
+क्रमांक", Hungarian "CNR-szám"; `case.judge_name` ("name of the judge"): Hindi "न्यायाधीश का नाम", Marathi
+"न्यायाधीशांचे नाव", Hungarian "a bíró neve"; `case.filing_date` ("filing date"): Hindi "दाखिल करने की तिथि", Marathi
+"दाखल केल्याचा दिनांक", Hungarian "a benyújtás napja"; `case.opposing_advocate` ("opposing advocate's name"): Hindi
+"विरोधी पक्ष के अधिवक्ता का नाम", Marathi "विरुद्ध पक्षाच्या वकिलांचे नाव", Hungarian "az ellenérdekű fél jogi
+képviselőjének neve"; `advocate.name` ("advocate's name"): Hindi "अधिवक्ता का नाम", Marathi "वकिलांचे नाव", Hungarian
+"az ügyvéd neve"; `advocate.designation` ("advocate's designation"): Hindi "अधिवक्ता का पदनाम", Marathi "वकिलांचे
+पदनाम", Hungarian "az ügyvéd titulusa"; `advocate.enrolment_no` ("advocate's enrolment number"): Hindi "अधिवक्ता की
+नामांकन संख्या", Marathi "वकिलांचा सनद क्रमांक", Hungarian "az ügyvéd kamarai nyilvántartási száma"; `advocate.phone`
+("advocate's phone number"): Hindi "अधिवक्ता का फ़ोन नंबर", Marathi "वकिलांचा फोन क्रमांक", Hungarian "az ügyvéd
+telefonszáma"; `advocate.email` ("advocate's e-mail address"): Hindi "अधिवक्ता का ई-मेल पता", Marathi "वकिलांचा ई-मेल
+पत्ता", Hungarian "az ügyvéd e-mail-címe"; `advocate.office_address` ("advocate's office address"): Hindi "अधिवक्ता के
+कार्यालय का पता", Marathi "वकिलांच्या कार्यालयाचा पत्ता", Hungarian "az ügyvédi iroda címe". The thirteen India
+categories of the same day are in section 4.2.
+
+The audit labels of a draft export by format and copy of 2026-12-11 (OB-32: `admin:audit.actions.draft_exported_pdf`,
+`draft_exported_filing_docx` and `draft_exported_filing_pdf`, built like `draft_exported`, which keeps its text) are
+machine-written, **native review pending**; the Hungarian ones were written by an agent and need a check too:
+"Draft exported (PDF)": Hindi "मसौदा निर्यात किया गया (PDF)", Marathi "मसुदा निर्यात केला (PDF)", Hungarian "Tervezet
+exportálva (PDF)"; "Filing copy exported (DOCX)": Hindi "दाखिल प्रति निर्यात की गई (DOCX)", Marathi "दाखल प्रत निर्यात
+केली (DOCX)", Hungarian "Benyújtási példány exportálva (DOCX)"; "Filing copy exported (PDF)": Hindi "दाखिल प्रति निर्यात
+की गई (PDF)", Marathi "दाखल प्रत निर्यात केली (PDF)", Hungarian "Benyújtási példány exportálva (PDF)".
+
+The Hindi and Marathi texts of the export menu of the draft editor of 2026-12-11 (India profile: the review copy and the
+filing copy, each as Word and PDF, and the check before the filing copy is downloaded; the 12 `drafts:export_menu.*`
+keys and the error codes `pdf_unavailable` and `pdf_failed`) are machine-written, **native review pending**; the
+Hungarian ones were written by an agent and need a check too. *Filing copy* is दाखिल प्रति in Hindi and दाखल प्रत in
+Marathi; *Word* and *PDF* stay in Latin letters. `drafts:export_menu.button` ("Export"): Hindi "निर्यात करें", Marathi
+"निर्यात करा", Hungarian "Exportálás"; `drafts:export_menu.intro` ("The review copy has the AI notice, review comments
+and sources; the filing copy is the clean copy for the court."): Hindi "समीक्षा प्रति में AI सूचना, समीक्षा टिप्पणियाँ
+और स्रोत होते हैं; दाखिल प्रति न्यायालय के लिए साफ़ प्रति है।", Marathi "पुनरावलोकन प्रतीत AI सूचना, पुनरावलोकन
+टिप्पण्या आणि स्रोत असतात; दाखल प्रत ही न्यायालयासाठी स्वच्छ प्रत आहे.", Hungarian "A felülvizsgálati példány
+tartalmazza az MI-figyelmeztetést, a felülvizsgálati megjegyzéseket és a forrásokat; a benyújtási példány a bíróságnak
+szánt tiszta példány."; `drafts:export_menu.review_docx` ("Review copy (Word)"): Hindi "समीक्षा प्रति (Word)", Marathi
+"पुनरावलोकन प्रत (Word)", Hungarian "Felülvizsgálati példány (Word)"; `drafts:export_menu.review_pdf` ("Review copy
+(PDF)"): Hindi "समीक्षा प्रति (PDF)", Marathi "पुनरावलोकन प्रत (PDF)", Hungarian "Felülvizsgálati példány (PDF)";
+`drafts:export_menu.filing_docx` ("Filing copy (Word)"): Hindi "दाखिल प्रति (Word)", Marathi "दाखल प्रत (Word)",
+Hungarian "Benyújtási példány (Word)"; `drafts:export_menu.filing_pdf` ("Filing copy (PDF)"): Hindi "दाखिल प्रति (PDF)",
+Marathi "दाखल प्रत (PDF)", Hungarian "Benyújtási példány (PDF)"; `drafts:export_menu.pdf_unavailable` ("PDF export is
+not available on this server (LibreOffice is not installed)."): Hindi "इस सर्वर पर PDF निर्यात उपलब्ध नहीं है
+(LibreOffice स्थापित नहीं है)।", Marathi "या सर्व्हरवर PDF निर्यात उपलब्ध नाही (LibreOffice स्थापित नाही).", Hungarian
+"A PDF-exportálás ezen a szerveren nem érhető el (nincs telepítve LibreOffice)."; `drafts:export_menu.check_title`
+("Before you download the filing copy"): Hindi "दाखिल प्रति डाउनलोड करने से पहले", Marathi "दाखल प्रत डाउनलोड
+करण्यापूर्वी", Hungarian "A benyújtási példány letöltése előtt"; `drafts:export_menu.check_intro` ("This version still
+has open points. The filing copy prints missing information in red and has no review comments."): Hindi "इस संस्करण में
+अभी कुछ बिंदु बाकी हैं। दाखिल प्रति में अनुपलब्ध जानकारी लाल रंग में छपती है और उसमें समीक्षा टिप्पणियाँ नहीं होतीं।",
+Marathi "या आवृत्तीत अजून काही मुद्दे बाकी आहेत. दाखल प्रतीत अनुपलब्ध माहिती लाल रंगात छापली जाते आणि त्यात पुनरावलोकन
+टिप्पण्या नसतात.", Hungarian "Ebben a verzióban még vannak nyitott pontok. A benyújtási példány a hiányzó adatokat
+pirossal jelöli, és nem tartalmaz felülvizsgálati megjegyzéseket."; `drafts:export_menu.check_missing` ("Missing
+information"): Hindi "अनुपलब्ध जानकारी", Marathi "अनुपलब्ध माहिती", Hungarian "Hiányzó adatok";
+`drafts:export_menu.check_paragraphs` ("Paragraphs to review"): Hindi "समीक्षा के लिए अनुच्छेद", Marathi "तपासायचे
+परिच्छेद", Hungarian "Ellenőrizendő bekezdések"; `drafts:export_menu.download_anyway` ("Download anyway"): Hindi "फिर भी
+डाउनलोड करें", Marathi "तरीही डाउनलोड करा", Hungarian "Letöltés mégis"; `errors:pdf_unavailable` ("PDF export is not
+available on this server. Export the Word document instead."): Hindi "इस सर्वर पर PDF निर्यात उपलब्ध नहीं है। कृपया Word
+दस्तावेज़ के रूप में निर्यात करें।", Marathi "या सर्व्हरवर PDF निर्यात उपलब्ध नाही. कृपया Word दस्तऐवज म्हणून निर्यात
+करा.", Hungarian "A PDF-exportálás ezen a szerveren nem érhető el. Exportálja inkább Word-dokumentumként.";
+`errors:pdf_failed` ("The PDF could not be created. Try again or export the Word document."): Hindi "PDF नहीं बन सका।
+पुनः प्रयास करें या Word दस्तावेज़ के रूप में निर्यात करें।", Marathi "PDF तयार होऊ शकली नाही. पुन्हा प्रयत्न करा किंवा
+Word दस्तऐवज म्हणून निर्यात करा.", Hungarian "A PDF nem készült el. Próbálja újra, vagy exportálja
+Word-dokumentumként.".
+
 ## 2. Where the texts live and how they load
 
 - Files: `frontend/src/i18n/locales/<language>/<namespace>.json`, eleven namespaces per language
@@ -735,6 +862,19 @@ inflects वकील in the oblique case as वकिलां- (for example �
 | Bail application | जमानत आवेदन | जामीन अर्ज |
 | Consumer complaint | उपभोक्ता शिकायत | ग्राहक तक्रार |
 | Legal opinion | विधिक राय | कायदेशीर अभिप्राय |
+| SARFAESI / DRT – securitisation | सरफेसी / डीआरटी – प्रतिभूतिकरण | सरफेसी / डीआरटी – प्रतिभूतीकरण |
+| DRT – recovery of debts (RDB Act) | डीआरटी – ऋण वसूली (आरडीबी अधिनियम) | डीआरटी – कर्ज वसुली (आरडीबी कायदा) |
+| Interim relief / stay | अंतरिम राहत / स्थगन | अंतरिम दिलासा / स्थगिती |
+| Securitisation application (SARFAESI s.17) | प्रतिभूतिकरण आवेदन (सरफेसी धारा 17) | प्रतिभूतीकरण अर्ज (सरफेसी कलम 17) |
+| Synopsis and list of dates | सारांश एवं तिथियों की सूची | सारांश व तारखांची यादी |
+| Affidavit | शपथपत्र | प्रतिज्ञापत्र |
+| Interim application | अंतरिम आवेदन | अंतरिम अर्ज |
+| Praecipe (urgent listing) | प्रेसिपी (तत्काल सूचीकरण) | प्रेसिपी (तातडीची सुनावणी) |
+| Vakalatnama / Vakil Patra | वकालतनामा | वकीलपत्र |
+| Affidavit of service | तामील का शपथपत्र | बजावणीचे प्रतिज्ञापत्र |
+| Undertaking | वचनपत्र | हमीपत्र |
+| Memorandum of address | पते का ज्ञापन | पत्त्याचे ज्ञापन |
+| Docket (back sheet) | डॉकेट (पिछला आवरण पृष्ठ) | डॉकेट (मागील आवरण पृष्ठ) |
 | cheque | चेक | धनादेश |
 | drawer (of a cheque) | चेक जारीकर्ता | धनादेश देणारी व्यक्ती |
 | dishonour (of a cheque) | अनादरण | अनादर / धनादेश न वटणे |
@@ -782,8 +922,11 @@ merges. The reviewer picks the way that suits them:
   can edit the firm's own labels under Administration → Settings, *Categories*. A correction of the defaults goes
   into `in_taxonomy.py` and section 4.2. Firms that already have the categories keep their labels until an
   administrator edits them, because installing the defaults never changes existing items.
-- The starter templates (`backend/verdictum/legal_content/in_templates.py`) and the India prompts (the `_in` files
-  in `backend/verdictum/ai/prompts/`) are not interface texts. They belong to the advocate's review of the legal
+- The starter templates (`backend/verdictum/legal_content/in_templates.py`, and since 2026-12-11 the English court
+  papers for the Debts Recovery Tribunal in `in_drt_templates.py`) and the India prompts (the `_in` files in
+  `backend/verdictum/ai/prompts/`) are not interface texts. The missing-data labels of the template placeholders
+  (`MISSING_VALUE_LABELS` in `backend/verdictum/services/templates.py`) are not in the bundles either; they are
+  recorded in section 1. They belong to the advocate's review of the legal
   content (DESIGN Q9) and are changed by a developer as well.
 
 ## 6. Checks that run in the test suite

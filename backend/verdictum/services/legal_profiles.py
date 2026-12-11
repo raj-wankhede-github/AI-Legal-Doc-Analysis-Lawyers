@@ -5,8 +5,12 @@ what they install and the one function that installs it:
 
 * ``hu``: :data:`~verdictum.legal_content.hu_taxonomy.HU_TAXONOMY` (14 items) and the four Hungarian default
   templates (:data:`~verdictum.services.template_library.DEFAULT_TEMPLATES`);
-* ``in``: :data:`~verdictum.legal_content.in_taxonomy.IN_TAXONOMY` (24 items) and the nine India starter
-  templates (:data:`~verdictum.legal_content.in_templates.IN_TEMPLATES`).
+* ``in``: :data:`~verdictum.legal_content.in_taxonomy.IN_TAXONOMY` (37 items) and the 25 India starter
+  templates of :data:`IN_PROFILE_TEMPLATES`: the nine general ones
+  (:data:`~verdictum.legal_content.in_templates.IN_TEMPLATES`) and the sixteen Debts Recovery Tribunal ones
+  (:data:`~verdictum.legal_content.in_drt_templates.IN_DRT_TEMPLATES`, 2026-12-11). An India firm created
+  earlier gets the DRT items and templates through "Install missing defaults" or ``create-admin
+  --install-defaults``.
 
 :func:`install_profile_defaults` is idempotent and non-destructive: taxonomy items are matched by
 ``(kind, key)`` and templates by name, nothing existing is rewritten or deleted, and it never commits.
@@ -36,6 +40,7 @@ from verdictum.db import TENANT_KEY
 from verdictum.languages import LegalProfile, profile_spec
 from verdictum.legal_content import TaxonomySeed
 from verdictum.legal_content.hu_taxonomy import HU_TAXONOMY
+from verdictum.legal_content.in_drt_templates import IN_DRT_TEMPLATES
 from verdictum.legal_content.in_taxonomy import IN_TAXONOMY
 from verdictum.legal_content.in_templates import IN_TEMPLATES
 from verdictum.models import Firm, User
@@ -45,7 +50,12 @@ from verdictum.services.firm_lock import lock_firm
 from verdictum.services.template_library import DEFAULT_TEMPLATES, TemplateSpec
 
 _TAXONOMY: dict[LegalProfile, tuple[TaxonomySeed, ...]] = {"hu": HU_TAXONOMY, "in": IN_TAXONOMY}
-_TEMPLATES: dict[LegalProfile, tuple[TemplateSpec, ...]] = {"hu": DEFAULT_TEMPLATES, "in": IN_TEMPLATES}
+# The India starter templates in install and display order: the general ones, then the DRT pack.
+IN_PROFILE_TEMPLATES: tuple[TemplateSpec, ...] = (*IN_TEMPLATES, *IN_DRT_TEMPLATES)
+_TEMPLATES: dict[LegalProfile, tuple[TemplateSpec, ...]] = {
+    "hu": DEFAULT_TEMPLATES,
+    "in": IN_PROFILE_TEMPLATES,
+}
 
 
 class TenantNotSetError(RuntimeError):
@@ -145,6 +155,7 @@ def install_profile_defaults(
 
 
 __all__ = [
+    "IN_PROFILE_TEMPLATES",
     "InstalledDefaults",
     "TenantNotSetError",
     "install_missing_defaults",

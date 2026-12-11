@@ -86,7 +86,7 @@ flowchart LR
     E --> G["Draft from template<br/>one AI call per section"]
     G --> H["Review, edit, revise<br/>every save is a new version"]
     H --> I["In review, then final<br/>owner finalises"]
-    H --> J["Export to Word"]
+    H --> J["Export to Word or PDF"]
     I --> J
 ```
 
@@ -235,7 +235,7 @@ The analysis has three steps, each a separate AI run whose output is verified on
 | **API** | `POST /api/cases/{id}/drafts` `{template_id, title?, instructions?}` → `202` |
 | **Preconditions** | An **active** template (`409 template_inactive`), at least one `ready` document (`409 no_documents_ready`), AI budget, the shared rate limit. Analysis results are optional. The API only checks that a document is `ready`; if no ready document has text, the job fails later with `no_documents_ready`. |
 | **What happens** | The `draft.generate` job walks the template's sections in order. **Fixed** sections are rendered from the template with allowlisted placeholders only (case title, reference number, client, opposing party, today, firm name); an empty case field becomes a `[[HIÁNYZÓ: …]]` marker (`[[MISSING: …]]` in English, Hindi and Marathi templates) and an unknown placeholder is kept verbatim and flagged. Each **AI** section is written by one Claude call that sees selected case passages, the latest succeeded analysis results (if any) and the sections written so far. The prompt (`backend/verdictum/ai/prompts/draft_section.md`, or `draft_section_in.md` for India-profile firms) requires sources with verbatim quotes for every paragraph that states facts, and a missing-data marker instead of invented data. Sources are verified on the server. |
-| **Language** | Hungarian firms draft in Hungarian. India-profile firms draft in the template's language (the nine India starter templates are in English, Hindi or Marathi), or in the case language if the profile does not allow the template's language. A revision keeps the draft's language. When the profile offers several languages, the template picker shows each template's language. |
+| **Language** | Hungarian firms draft in Hungarian. India-profile firms draft in the template's language (the general India starter templates are in English, Hindi or Marathi, the sixteen court papers for the Debts Recovery Tribunal in English), or in the case language if the profile does not allow the template's language. A revision keeps the draft's language. When the profile offers several languages, the template picker shows each template's language. |
 | **Progress** | `generation_progress {done, total}` is committed after every section. The editor polls every 2 s and shows a progress indicator. A retried job resumes after the last finished section, unless the template was replaced in the meantime (then it starts over). |
 | **Batch mode** | Where the firm's administrator switched batch drafting on ([6.7](#67-firm-settings-and-ai-budget)), the draft is created with `generation_mode: "batch"`: each AI section is submitted to the Message Batches API as a batch of one request (half price), and the job waits without a worker or a lock, checks the batch every `VERDICTUM_AI_BATCH_POLL_SECONDS` (default 60 s) and goes on with the next section once it has ended. The result goes through the same verification. The draft page and list show *Batch* with the progress ("Prepared at half price: usually ready within an hour, at the latest within 24 hours"), and poll every 30 s instead of 2 s. The lawyer who started the draft gets an e-mail when it is ready or could not be finished (`draft.email`, only where e-mail is configured). An expired request (24 hours) or a server error is submitted again within the job's attempts. A batch has no refusal fallback: a section the model declines in its batch is written once more by a direct request with the fallback, at the normal price, when the model has one (Opus 5.5 and Sonnet 5.5), and its review note says so; otherwise the refusal fails a required section as a direct one would. Deleting the draft cancels its pending batch. Revisions always run the normal way. |
 | **Result** | Version 1 (`source: ai_generate`). The draft's `generation_state` returns to `idle`. |
@@ -280,16 +280,16 @@ Rules that protect the lawyer's work:
 
 API: `PATCH /api/drafts/{id}` `{status}`. Audited as `draft.status_changed`. See [3.4](#34-draft-review-status).
 
-### 2.11 Export to Word
+### 2.11 Export to Word and PDF
 
 | | |
 |---|---|
 | **Who** | `editor`+. Viewers cannot export. |
-| **API** | `GET /api/drafts/{id}/versions/{n}/export.docx`. Any version can be exported, whatever the draft's status. |
-| **Document** | An editable A4 DOCX (`backend/verdictum/services/docx_export.py`) |
-| **Audit** | `draft.exported` |
+| **API** | `GET /api/drafts/{id}/versions/{n}/export.docx` and, since 2026-12-11, `GET /api/drafts/{id}/versions/{n}/export.pdf`; both take `mode=review` (the default) or `mode=filing`. Any version can be exported, whatever the draft's status. |
+| **Document** | An editable A4 DOCX: the review copy (`backend/verdictum/services/docx_export.py`) or the filing copy (`services/docx_filing.py`, [2.11.1](#2111-the-filing-copy-india-profile)); the PDF is that Word file converted by LibreOffice (`services/pdf_export.py`) |
+| **Audit** | `draft.exported` (version, format, mode and size) |
 
-The exported document contains:
+The review copy contains:
 
 - the firm name in the page header;
 - a highlighted notice "MI által támogatott tervezet – ügyvédi felülvizsgálat szükséges" (AI-assisted draft, review by a lawyer required);
@@ -298,6 +298,64 @@ The exported document contains:
 - missing-information markers in bold red.
 
 Drafts in English, Hindi or Marathi are exported with these texts in their own language (in English: "AI-assisted draft – must be reviewed by an advocate" and "Sources"). A draft generated from a starter template carries an extra notice that an advocate must review it.
+
+Hungarian firms keep the single Word button (*Exportálás Word-be*) and the review copy, unchanged. India-profile firms
+get an *Export* menu instead (since 2026-12-11, `frontend/src/features/drafts/DraftExportMenu.tsx`):
+
+- *Review copy (Word)*, *Review copy (PDF)*, *Filing copy (Word)* and *Filing copy (PDF)*, under a line that explains
+  the difference: the review copy has the AI notice, the review comments and the sources; the filing copy is the clean
+  copy for the court.
+- Before a filing copy downloads, the dialog *Before you download the filing copy* lists the version's missing
+  information and the paragraphs flagged for review (the section and the start of each paragraph): the filing copy
+  prints missing information in red and has no review comments. *Download anyway* goes on; with nothing to list the
+  file downloads at once (`filingCheck.ts`). It warns, it does not block.
+- Where the server has no LibreOffice (`pdf_export: false` in `GET /api/meta`), both PDF items are disabled, with the
+  tooltip "PDF export is not available on this server (LibreOffice is not installed)." The Word items still work.
+- The files are named `<title>_v<n>.docx` or `.pdf`, with `_filing` before the extension for the filing copy.
+
+### 2.11.1 The filing copy (India profile)
+
+The filing copy (`backend/verdictum/services/docx_filing.py`, since 2026-12-11) follows the house style measured on the
+filed papers of one practice before the Debts Recovery Tribunal. The interface offers it to India-profile firms; the
+API makes it for any version (`mode=filing`).
+
+- **Left out:** the title block, the AI notice, header and footer text, page numbers, the sources list, the
+  missing-information list, Word comments and highlights. `[[MISSING: …]]` markers stay, in bold red. The registry's
+  blanks of a paper filed with a new case ("SECURITISATION APPLICATION NO. ______ OF 20__") are ordinary text, not
+  markers, and are printed as they are.
+- **Page and text:** A4 portrait; margins 3.81 cm at the top and bottom, 4.44 cm on the left (binding) and 2.54 cm on
+  the right; header and footer distance 1.27 cm. The Normal style is Times New Roman 14 pt with Nirmala UI in the
+  complex-script slot (Devanagari), justified, 1.5 lines, 0 pt before and 8 pt after; paragraphs are separated by
+  spacing, never by empty paragraphs. The Word language is `en-IN`, plus `hi-IN` or `mr-IN` as the complex-script
+  language of Hindi and Marathi drafts.
+- **Section titles** are printed only when they are written in capitals ("FACTS OF THE CASE", "5. FACTS OF THE
+  CASE"): bold and underlined, centred, or left-aligned when the title starts with a number. A mixed-case title
+  ("Cause title") is an internal label and is not printed, which is why the DRT starter templates write their
+  signature and jurat titles in mixed case ([AI pipeline §12](ai-pipeline.md#12-drafting-and-revision)).
+- **Layout by section key:**
+  - `cause_title…`: the court lines centred and bold; party lines with the role pushed to the right margin by a right
+    tab stop ("…Applicant", "…Respondent No. 1"); "V/s" centred; the document title centred, bold and underlined;
+  - a key containing `signature`: the Place and Date lines at the margin, the rest in the right half;
+  - a key containing `verification` or `jurat`: justified, lines in capitals centred, bold and underlined;
+  - `docket…`: a new page (unless nothing comes before it), in the right half, lines in capitals bold;
+  - a key containing `list_of_dates`: paragraphs "<date> – <event>" (or "<date>: <event>") become a bordered table
+    *Sr. No.* | *Date* | *Particulars of events*;
+  - any other key: a justified body.
+- **Headings inside a section:** a paragraph of at most 120 characters in capitals is centred, bold and underlined.
+  Devanagari has no capital letters, so a Hindi or Marathi paragraph is never taken for a heading.
+- **Numbering:** a paragraph of a body or verification section that starts with a typed marker ("1." "1)" "(1)",
+  "A." "(A)", "a." "a)" "(a)", "i." "(i)") gets real Word list numbering, and the typed marker is removed. A list
+  starts at its typed first value and restarts in every section; a value that does not follow the previous one starts
+  a new list, so the printed number is always the typed one. The number sits at the margin and the text at 1.0 cm; a
+  letter or roman list inside a decimal one is indented one level further.
+- **Untrusted text:** the text of the version (model output, lawyer edits) is written as plain runs; the document
+  properties carry the title and the firm name, no e-mail address and no AI notice.
+
+The PDF is this Word file laid out by LibreOffice. In the api image Liberation Serif stands in for Times New Roman (the
+same metrics) and Noto Sans Devanagari for Nirmala UI (not metric-compatible), so line breaks stay close to Word's
+([Deployment §5.11](deployment.md#511-pdf-export-of-drafts-libreoffice)). Tests: `test_docx_filing.py`,
+`test_pdf_export.py`, `test_drafts_export_api.py`, `features/drafts/__tests__/DraftExportMenu.test.tsx`; in a browser,
+journey 42.
 
 A succeeded analysis run and the questions and answers of a case have Word exports of their own, open to viewers too ([2.6](#26-guided-analysis), [2.7](#27-questions-and-answers)).
 
@@ -334,7 +392,7 @@ The demo seed ([Development §7.1](development.md#71-demo-data)) creates an Indi
    - version 3, a manual edit that fills in the India Post tracking report.
 
    The court stays a `[[MISSING: …]]` marker in the template's fixed text, so the current version still has flagged paragraphs. A second draft, *फिर्याद – मुळशी व्हॅली विरुद्ध कुलकर्णी* (version 1), was made from the Marathi template: the same case, written in Marathi, with `[[MISSING: …]]` markers described in Marathi. Version history and the Word export work as in [2.9](#29-review-edit-and-revise) and [2.11](#211-export-to-word).
-9. **Templates and settings.** The template list shows the nine India starter templates with their language and the *Starter template* badge. The firm settings show the legal profile India, English as the default document language, AI vision for low-confidence scans switched off, and a monthly AI budget of USD 30.00, shown as ₹2,879 in the English, Hindi and Marathi interface at the default rate ([6.12](#612-switch-the-legal-profile-and-install-defaults)).
+9. **Templates and settings.** The template list shows the 25 India starter templates with their language and the *Starter template* badge. The firm settings show the legal profile India, English as the default document language, AI vision for low-confidence scans switched off, and a monthly AI budget of USD 30.00, shown as ₹2,879 in the English, Hindi and Marathi interface at the default rate ([6.12](#612-switch-the-legal-profile-and-install-defaults)).
 
 ---
 
@@ -563,7 +621,7 @@ The case role is the minimum role needed; higher roles inherit. "Any" means admi
 | Edit, revise or rename a draft | `POST /drafts/{id}/versions`, `/revise`, `PATCH` | any | editor | no (404) |
 | Move a draft between `draft` and `in_review` | `PATCH /api/drafts/{id}` | any | editor | no (404) |
 | Finalise or reopen a final draft | `PATCH /api/drafts/{id}` | any | owner | no (404) |
-| Export a draft version to Word | `GET /api/drafts/{id}/versions/{n}/export.docx` | any | editor | no (404) |
+| Export a draft version to Word or PDF (review or filing copy) | `GET /api/drafts/{id}/versions/{n}/export.docx`, `…/export.pdf` | any | editor | no (404) |
 | Delete a draft | `DELETE /api/drafts/{id}` | any | owner | no (404) |
 | Firm directory, taxonomy, instance info | `GET /api/users/directory`, `/taxonomy`, `/meta` | any | n/a | n/a |
 | Own profile, password, MFA, sessions | `/api/auth/*` | any | n/a | n/a |
@@ -641,7 +699,7 @@ It is not a way to set up a real firm.)
 3. **Create the taxonomy** under Beállítások (Settings):
    - At least one *case type* (ügytípus) and one *procedural stage* (eljárási szakasz) are required. Cases cannot be created without them; the CLI seeds none unless `--install-defaults` is given, and *Install missing defaults* in the settings installs the legal profile's default categories and templates.
    - *Objectives* are optional and are used to tag templates.
-4. **Create drafting templates** under Sablonok (Templates). The legal profile's default templates (for a Hungarian firm the four of `backend/verdictum/services/template_library.py`, for an India-profile firm the nine starter templates of `backend/verdictum/legal_content/in_templates.py`) are installed with the categories by *Install missing defaults* (`POST /api/admin/settings/install-defaults`) or `create-admin --install-defaults`.
+4. **Create drafting templates** under Sablonok (Templates). The legal profile's default templates (for a Hungarian firm the four of `backend/verdictum/services/template_library.py`, for an India-profile firm the 25 starter templates of `backend/verdictum/legal_content/in_templates.py` and `in_drt_templates.py`) are installed with the categories by *Install missing defaults* (`POST /api/admin/settings/install-defaults`) or `create-admin --install-defaults`.
 5. **Set the firm policies** under Beállítások: require MFA for everyone, and set a monthly AI budget.
 6. **Invite colleagues** ([6.2](#62-invite-a-user)).
 
@@ -740,12 +798,12 @@ Sablonok (`/templates`, `/templates/:templateId`).
 - **Structure.** A template has 1–20 sections. Each section is either:
   - `fixed`: firm boilerplate with allowlisted placeholders;
   - `ai`: instructions for Claude, with an optional `required: false` that lets the draft continue with a flagged placeholder if the section cannot be written.
-- **Placeholders.** Fixed text may use `{{case.title}}`, `{{case.reference_no}}`, `{{case.client_name}}`, `{{case.opposing_party}}`, `{{today}}` and `{{firm.name}}`. Any other `{{…}}` is accepted when saving but stays verbatim in drafts and flags the paragraph.
+- **Placeholders.** Fixed text may use `{{case.title}}`, `{{case.reference_no}}`, `{{case.client_name}}`, `{{case.opposing_party}}`, `{{today}}` and `{{firm.name}}`; since 2026-12-11 also the court details of the case, `{{case.court_name}}`, `{{case.court_case_number}}`, `{{case.cnr_number}}`, `{{case.judge_name}}`, `{{case.filing_date}}` and `{{case.opposing_advocate}}`, and the details of the advocate who generates the draft, `{{advocate.name}}`, `{{advocate.designation}}`, `{{advocate.enrolment_no}}`, `{{advocate.phone}}`, `{{advocate.email}}` and `{{advocate.office_address}}`. Each user keeps those details on *Account security* (India profile); an empty one becomes a missing-data marker, except the name, which falls back to the user's full name. Any other `{{…}}` is accepted when saving but stays verbatim in drafts and flags the paragraph.
 - **Versioning.** Replacing a template increments its `version`. Draft versions already generated never change, and each draft records the template version it was generated from. An AI revision of an existing draft uses the section's current template instructions.
 - **Deactivating** is a soft delete: the template disappears from the new-draft picker and cannot start new drafts (`409 template_inactive`). It can be undone: switch on *Active* in the editor and save. The confirmation dialog says so and carries no "cannot be undone" warning. A new-draft dialog that still offered the template when it was deactivated says so on *Generate draft* and reloads its template list.
 - **Deleting permanently** (since 2026-11-12, [FU-25](follow-ups.md#fu-25-delete-a-template-that-no-draft-uses)): the editor offers *Delete permanently* only for a template that no draft of the firm was made from, active or inactive, and not while the form has unsaved changes. Its confirmation says that a default or starter template of the legal profile can be installed again with *Install missing defaults*, and carries the "cannot be undone" warning. The editor then returns to the template list. For a template that drafts were made from, a note gives their number and says that it can only be deactivated; should a draft be made from it in the meantime, the delete is refused (`409 template_in_use`), a notification says why and the note replaces the button.
 - **Language.** Each template has a language, one of the profile's output languages (Hungarian firms: `hu`). In an India-profile firm it is the language of the drafts made from it.
-- **Starter templates.** The nine India templates are flagged `is_starter` and carry a *Starter template* badge: an advocate must review them before they are used. Their description starts with that notice, and a Word export of a draft made from one carries a notice that an advocate must review it. After the review, an admin clears the flag in the template editor with *Mark as reviewed* (a `PUT` with `is_starter: false`, which creates a new template version and drops the starter notice from the start of the description).
+- **Starter templates.** The 25 India templates are flagged `is_starter` and carry a *Starter template* badge: an advocate must review them before they are used. Their description starts with that notice, and a Word export of a draft made from one carries a notice that an advocate must review it. After the review, an admin clears the flag in the template editor with *Mark as reviewed* (a `PUT` with `is_starter: false`, which creates a new template version and drops the starter notice from the start of the description).
 
 ### 6.10 Usage, costs and the audit log
 
@@ -799,7 +857,7 @@ sequenceDiagram
 
 What a switch does (`services/admin/settings.py`, `services/legal_profiles.py`):
 
-- **Adds, never removes.** The new profile's missing categories and starter templates are installed (India: 24 categories and 9 starter templates; Hungary: 14 categories and the 4 default templates). Existing cases, categories, templates, documents and drafts stay as they are. Categories are matched by kind and key and templates by name, so nothing is installed twice. A deactivated category stays deactivated.
+- **Adds, never removes.** The new profile's missing categories and starter templates are installed (India: 37 categories and 25 starter templates; Hungary: 14 categories and the 4 default templates). Existing cases, categories, templates, documents and drafts stay as they are. Categories are matched by kind and key and templates by name, so nothing is installed twice. A deactivated category stays deactivated.
 - **Fixes the default language.** A firm default language the new profile does not allow becomes the profile's default (India: English; Hungary: Hungarian), unless the same request sets one.
 - **Switches vision OCR off for India.** A switch to `in` turns the firm's vision OCR switch off, unless the same request sets it, and the confirmation dialog says so. No switch ever turns it on.
 - **Leaves old content readable.** Existing cases keep their language, and an edit that resends the stored language is still accepted. A case language the new profile does not allow makes the AI write in English. A Hungarian template kept after a switch to India drafts in the case language, with its fixed sections still in Hungarian.

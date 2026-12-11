@@ -86,6 +86,10 @@ const LATIN_ALLOWED_KEYS = new Set<string>([
   'cases:form.title_placeholder_in',
   'cases:form.reference_no_placeholder',
   'cases:form.reference_no_placeholder_in',
+  // Court papers of the India profile are printed in English: the examples show the printed form.
+  'account:advocate_profile.name_placeholder',
+  'account:advocate_profile.designation_placeholder',
+  'account:advocate_profile.enrolment_no_placeholder',
 ]);
 
 /** Error codes the UI must be able to translate (spec §5 + AI/upload/admin codes). */

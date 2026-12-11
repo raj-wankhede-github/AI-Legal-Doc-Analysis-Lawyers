@@ -108,6 +108,18 @@
     "case_opposing_party": "Opposing party",
     "today": "Date of generation, in the template's language (e.g. 17 October 2026)",
     "firm_name": "Firm name",
+    "case_court_name": "Name of the court (court details of the case)",
+    "case_court_case_number": "Court case number",
+    "case_cnr_number": "CNR number",
+    "case_judge_name": "Name of the judge",
+    "case_filing_date": "Filing date, in the template's language",
+    "case_opposing_advocate": "Opposing advocate",
+    "advocate_name": "Advocate's name (advocate profile)",
+    "advocate_designation": "Advocate's designation (advocate profile)",
+    "advocate_enrolment_no": "Advocate's enrolment number (advocate profile)",
+    "advocate_phone": "Advocate's phone number (advocate profile)",
+    "advocate_email": "Advocate's e-mail address (advocate profile)",
+    "advocate_office_address": "Advocate's office address (advocate profile)",
     "copy": "Copy {{placeholder}}"
   },
   "validation": {

@@ -120,6 +120,18 @@ decision 9); the rest of the record is unchanged. Hungarian-profile firms draft 
   references marked "verify") are installed with the profile's defaults (amendment of
   [ADR 0012](0012-offline-demo-provider.md#amendment-2026-10-20-adr-0015)).
 
+## Amendment (2026-12-11, court papers of a DRT practice)
+
+- **Placeholders.** The allowlist grows from six to 18: the court details of the case (`{{case.court_name}}`,
+  `{{case.court_case_number}}`, `{{case.cnr_number}}`, `{{case.judge_name}}`, `{{case.filing_date}}`,
+  `{{case.opposing_advocate}}`) and the details of the user who generates the draft (`{{advocate.name}}`,
+  `{{advocate.designation}}`, `{{advocate.enrolment_no}}`, `{{advocate.phone}}`, `{{advocate.email}}`,
+  `{{advocate.office_address}}`; `users.advocate_profile`, migration `0012`). Rendering stays single-pass
+  replacement from the allowlist; an empty value becomes a missing-data marker as before.
+- **Starter templates.** The India profile installs 25: the nine above and sixteen English court papers for the
+  Debts Recovery Tribunal (`backend/verdictum/legal_content/in_drt_templates.py`), installed with the profile's
+  defaults like the others.
+
 ## References
 
 - `backend/verdictum/services/drafting.py`, `services/templates.py`, `services/template_library.py`,

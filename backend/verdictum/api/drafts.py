@@ -4,11 +4,14 @@ Authorization (spec §4): drafts are case content — every endpoint requires ca
 for other firms, missing drafts and non-members; 403 ``forbidden`` for an insufficient case role).
 
 * viewer: list, detail, versions;
-* editor: create (AI), revise (AI), manual edit, rename / status ``draft`` ↔ ``in_review``, DOCX export;
+* editor: create (AI), revise (AI), manual edit, rename / status ``draft`` ↔ ``in_review``, Word and PDF
+  export (``mode=review``: the review copy with notice, comments and sources; ``mode=filing``: the clean court
+  copy of :mod:`verdictum.services.docx_filing`);
 * owner: everything above, plus finalising (or reopening a final draft) and deleting.
 
 AI endpoints are rate limited (``ai``: 30/hour/user) and check the firm's monthly AI budget before any job is
-enqueued. Mounted by ``verdictum.main`` with prefix ``/api``.
+enqueued; PDF exports are rate limited too (``pdf-export``: 60/hour/user; LibreOffice converts each one).
+Mounted by ``verdictum.main`` with prefix ``/api``.
 """
 
 from __future__ import annotations
@@ -16,7 +19,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Iterable
 
-from fastapi import APIRouter, Depends, Path, Request, Response
+from fastapi import APIRouter, Depends, Path, Query, Request, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -45,7 +48,8 @@ from verdictum.schemas.drafts import (
     TemplateRef,
     VersionInfo,
 )
-from verdictum.services import audit, docx_export, drafting
+from verdictum.services import audit, docx_export, docx_filing, drafting, pdf_export
+from verdictum.services.docx_filing import ExportMode
 from verdictum.services.templates import template_sections, unknown_template
 from verdictum.services.usage import check_budget
 from verdictum.timeutils import utcnow
@@ -53,7 +57,11 @@ from verdictum.timeutils import utcnow
 router = APIRouter(tags=["drafts"])
 
 AI_RATE_LIMIT = Depends(rate_limit("ai", 30, 3600))
+PDF_RATE_LIMIT = Depends(rate_limit("pdf-export", 60, 3600))
 VersionNo = Path(ge=1, le=1_000_000)
+ExportModeQuery = Query(
+    "review", description="review: the review copy (notice, comments, sources); filing: the clean court copy"
+)
 
 
 # --------------------------------------------------------------------------- helpers
@@ -377,20 +385,25 @@ def delete_draft(
     return Response(status_code=204)
 
 
-@router.get("/drafts/{draft_id}/versions/{version_no}/export.docx")
-def export_docx(
-    draft_id: uuid.UUID,
+def _export_docx(
+    draft: Draft, version: DraftVersion, case: Case, auth: AuthContext, mode: ExportMode
+) -> bytes:
+    build = docx_filing.build_filing_docx if mode == "filing" else docx_export.build_docx
+    return build(draft=draft, version=version, case=case, firm=auth.firm, exported_at=utcnow())
+
+
+def _audit_export(
+    db: Session,
+    auth: AuthContext,
     request: Request,
-    version_no: int = VersionNo,
-    auth: AuthContext = Depends(get_auth),
-    db: Session = Depends(get_db),
-) -> Response:
-    """Editable Word document of one version (audited ``draft.exported``)."""
-    draft, case, _ = _load_draft(db, auth, draft_id, "editor")
-    version = _get_version_or_404(db, draft, version_no)
-    data = docx_export.build_docx(
-        draft=draft, version=version, case=case, firm=auth.firm, exported_at=utcnow()
-    )
+    *,
+    draft: Draft,
+    case: Case,
+    version: DraftVersion,
+    file_format: str,
+    mode: ExportMode,
+    size: int,
+) -> None:
     audit.record(
         db,
         action="draft.exported",
@@ -400,15 +413,93 @@ def export_docx(
         target_id=draft.id,
         case_id=case.id,
         request=request,
-        details={"version_no": version.version_no, "format": "docx", "bytes": len(data)},
+        details={"version_no": version.version_no, "format": file_format, "mode": mode, "bytes": size},
+    )
+
+
+@router.get("/drafts/{draft_id}/versions/{version_no}/export.docx")
+def export_docx(
+    draft_id: uuid.UUID,
+    request: Request,
+    version_no: int = VersionNo,
+    mode: ExportMode = ExportModeQuery,
+    auth: AuthContext = Depends(get_auth),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Editable Word document of one version: the review copy (default) or the filing copy (audited
+    ``draft.exported``)."""
+    draft, case, _ = _load_draft(db, auth, draft_id, "editor")
+    version = _get_version_or_404(db, draft, version_no)
+    data = _export_docx(draft, version, case, auth, mode)
+    _audit_export(
+        db,
+        auth,
+        request,
+        draft=draft,
+        case=case,
+        version=version,
+        file_format="docx",
+        mode=mode,
+        size=len(data),
     )
     db.commit()
     return Response(
         content=data,
         media_type=docx_export.DOCX_MEDIA_TYPE,
         headers={
-            "Content-Disposition": docx_export.content_disposition(
-                draft.title, version.version_no, language=docx_export.export_language(version)
+            "Content-Disposition": docx_filing.export_disposition(
+                draft.title,
+                version.version_no,
+                language=docx_export.export_language(version),
+                mode=mode,
+                extension="docx",
+            ),
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.get("/drafts/{draft_id}/versions/{version_no}/export.pdf", dependencies=[PDF_RATE_LIMIT])
+def export_pdf(
+    draft_id: uuid.UUID,
+    request: Request,
+    version_no: int = VersionNo,
+    mode: ExportMode = ExportModeQuery,
+    auth: AuthContext = Depends(get_auth),
+    db: Session = Depends(get_db),
+) -> Response:
+    """PDF of one version: the Word export of ``mode`` converted by LibreOffice (audited ``draft.exported``).
+    503 ``pdf_unavailable`` without LibreOffice, 503 ``pdf_failed`` when the conversion fails or times out."""
+    settings = get_settings(request)
+    draft, case, _ = _load_draft(db, auth, draft_id, "editor")
+    version = _get_version_or_404(db, draft, version_no)
+    if not pdf_export.pdf_export_available(settings):
+        raise pdf_export.pdf_unavailable()
+    docx = _export_docx(draft, version, case, auth, mode)
+    db.commit()  # ends the read transaction: no database connection is held while LibreOffice runs
+    data = pdf_export.docx_to_pdf(docx, settings)  # sync route: runs in a worker thread, off the event loop
+    _audit_export(
+        db,
+        auth,
+        request,
+        draft=draft,
+        case=case,
+        version=version,
+        file_format="pdf",
+        mode=mode,
+        size=len(data),
+    )
+    db.commit()
+    return Response(
+        content=data,
+        media_type=pdf_export.PDF_MEDIA_TYPE,
+        headers={
+            "Content-Disposition": docx_filing.export_disposition(
+                draft.title,
+                version.version_no,
+                language=docx_export.export_language(version),
+                mode=mode,
+                extension="pdf",
             ),
             "X-Content-Type-Options": "nosniff",
         },

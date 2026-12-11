@@ -78,6 +78,8 @@ def build_test_settings(tmp_path: Path, **overrides: Any) -> Settings:
         "rate_limit_enabled": True,
         "llm_provider": "demo",
         "ocr_engine": "none",
+        # No PDF export unless a test opts in: a LibreOffice on the machine is never run by accident.
+        "libreoffice_path": str(tmp_path / "libreoffice-not-installed" / "soffice"),
         "worker_embedded": False,
         "log_level": "WARNING",
     }

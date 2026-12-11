@@ -20,6 +20,7 @@ from verdictum.legal_content.in_templates import IN_TEMPLATES, S138_NOTICE_HI, S
 from verdictum.models import AuditEvent, Firm, TaxonomyItem, Template
 from verdictum.services import legal_profiles
 from verdictum.services.legal_profiles import (
+    IN_PROFILE_TEMPLATES,
     InstalledDefaults,
     TenantNotSetError,
     install_profile_defaults,
@@ -53,11 +54,12 @@ def _events(db, action: str) -> list[AuditEvent]:
 # --------------------------------------------------------------------------- registry
 def test_profiles_select_their_taxonomy_and_templates():
     assert taxonomy_for("hu") is HU_TAXONOMY and templates_for("hu") is DEFAULT_TEMPLATES
-    assert taxonomy_for("in") is IN_TAXONOMY and templates_for("in") is IN_TEMPLATES
+    assert taxonomy_for("in") is IN_TAXONOMY and templates_for("in") is IN_PROFILE_TEMPLATES
     # an unknown code behaves like profile_spec: the Hungarian profile
     assert taxonomy_for("xx") is HU_TAXONOMY and templates_for("xx") is DEFAULT_TEMPLATES
     assert (len(HU_TAXONOMY), len(DEFAULT_TEMPLATES)) == (14, 4)
-    assert (len(IN_TAXONOMY), len(IN_TEMPLATES)) == (24, 9)
+    # nine general starters and sixteen for the Debts Recovery Tribunal (2026-12-11)
+    assert (len(IN_TAXONOMY), len(IN_TEMPLATES), len(IN_PROFILE_TEMPLATES)) == (37, 9, 25)
 
 
 def test_hu_taxonomy_is_the_seed_taxonomy():
@@ -97,18 +99,18 @@ def test_install_india_defaults_into_an_empty_firm(db):
     db.commit()
 
     assert installed.taxonomy_keys == [f"{s.kind}:{s.key}" for s in IN_TAXONOMY]
-    assert installed.template_names == [t["name"] for t in IN_TEMPLATES]
+    assert installed.template_names == [t["name"] for t in IN_PROFILE_TEMPLATES]
     items = {(i.kind, i.key): i for i in _items(db, firm)}
-    assert len(items) == 24
+    assert len(items) == 37
     cheque = items[("case_type", "cheque_dishonour")]
     assert cheque.label_en == "Cheque dishonour (NI Act s.138)"
     assert cheque.label_hu == cheque.label_en  # label_hu mirrors label_en outside the HU profile
     assert cheque.label_hi == "चेक अनादरण (एनआई अधिनियम धारा 138)"
     assert cheque.label_mr == "धनादेश अनादर (एनआय कायदा कलम 138)"
-    assert [i.sort_order for i in sorted(items.values(), key=lambda i: i.sort_order)] == list(range(24))
+    assert [i.sort_order for i in sorted(items.values(), key=lambda i: i.sort_order)] == list(range(37))
 
     templates = {t.name: t for t in _templates(db, firm)}
-    assert set(templates) == {t["name"] for t in IN_TEMPLATES}
+    assert set(templates) == {t["name"] for t in IN_PROFILE_TEMPLATES}
     assert {t.language for t in templates.values()} == {"en", "hi", "mr"}
     assert all(t.is_starter and t.is_active and t.version == 1 for t in templates.values())
     assert all(t.created_by_id == admin.id for t in templates.values())
@@ -165,9 +167,9 @@ def test_install_is_idempotent_and_non_destructive(db):
 
     first = install_profile_defaults(db, firm, actor=None)
     db.commit()
-    assert len(first.taxonomy_keys) == 24 - 6
+    assert len(first.taxonomy_keys) == 37 - 6
     assert "objective:legal_notice" not in first.taxonomy_keys
-    assert S138_NOTICE_MR["name"] not in first.template_names and len(first.template_names) == 8
+    assert S138_NOTICE_MR["name"] not in first.template_names and len(first.template_names) == 25 - 1
 
     second = install_profile_defaults(db, firm, actor=None)
     db.commit()
@@ -180,7 +182,7 @@ def test_install_is_idempotent_and_non_destructive(db):
     kept = db.get(Template, own.id)
     assert kept is not None and kept.is_starter is False and kept.version == 1
     names = [t.name for t in _templates(db, firm)]
-    assert len(names) == len(set(names)) == 9
+    assert len(names) == len(set(names)) == 25
 
 
 def test_install_requires_the_firms_tenant(db):
@@ -201,7 +203,7 @@ def test_install_follows_the_firms_current_profile(db):
     firm.legal_profile = "in"  # pending change: flushed and re-read under the lock
     installed = legal_profiles.install_missing_defaults(db, firm)
     db.commit()
-    assert len(installed.taxonomy_keys) == 24 and len(installed.template_names) == 9
+    assert len(installed.taxonomy_keys) == 37 and len(installed.template_names) == 25
     assert _events(db, "firm.defaults_installed") == []  # the variant without an audit event
 
 

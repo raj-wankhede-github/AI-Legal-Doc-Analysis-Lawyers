@@ -27,6 +27,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useSearchParams } from 'react-router';
+import { useFirm, useMeta } from '../../api/auth';
 import { hasErrorCode } from '../../api/client';
 import { useCaseDocuments } from '../../api/documents';
 import {
@@ -54,6 +55,7 @@ import {
 import { useFormatters } from '../../i18n/format';
 import { CaseDocumentIdsContext } from '../analysis/deletedSources';
 import { DraftErrorAlert } from './DraftErrorAlert';
+import { DraftExportMenu } from './DraftExportMenu';
 import { DraftSectionView } from './DraftSectionView';
 import { DraftStatusControl } from './DraftStatusControl';
 import { DraftTitle } from './DraftTitle';
@@ -96,7 +98,8 @@ function initialEdits(version: DraftVersion): Map<string, ParagraphDraftState> {
 }
 
 /**
- * Draft editor: header (title, status, version, Word export), the sections with review flags,
+ * Draft editor: header (title, status, version, Word export; for India-profile firms an export menu of the
+ * review and filing copies as Word and PDF), the sections with review flags,
  * manual editing that saves a new version (optimistic concurrency), the review summary, AI
  * revision and the version history with a word-level diff.
  */
@@ -269,6 +272,10 @@ export function DraftEditor({ draft, caseId, caseTitle, role }: DraftEditorProps
   );
 
   // ---- export / delete / diff ------------------------------------------------------------
+  // India-profile firms choose the review or the filing copy, as Word or PDF; Hungarian firms keep the
+  // single Word export button.
+  const exportMenu = useFirm()?.legal_profile === 'in';
+  const pdfAvailable = useMeta().data?.pdf_export === true;
   const [exporting, setExporting] = useState(false);
   const exportDocx = async (): Promise<void> => {
     if (selectedNo === null) return;
@@ -345,7 +352,16 @@ export function DraftEditor({ draft, caseId, caseTitle, role }: DraftEditorProps
             />
           )}
           <DraftStatusControl draft={draft} role={role} />
-          {canEdit && (
+          {canEdit && exportMenu && (
+            <DraftExportMenu
+              draftId={draft.id}
+              draftTitle={draft.title}
+              versionNo={selectedNo}
+              content={displayed?.content ?? null}
+              pdfAvailable={pdfAvailable}
+            />
+          )}
+          {canEdit && !exportMenu && (
             <Tooltip label={t('export_hint')}>
               <Button
                 leftSection={<IconFileTypeDocx size={18} />}

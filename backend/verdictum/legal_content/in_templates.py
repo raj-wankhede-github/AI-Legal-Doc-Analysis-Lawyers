@@ -23,57 +23,12 @@ Rules (the same as :mod:`verdictum.services.template_library`, adapted to India)
 
 from __future__ import annotations
 
-from typing import Final, Literal
+from typing import Final
 
-from verdictum.legal_content import GROUNDING_RULE_IN, STARTER_DISCLAIMERS
-from verdictum.services.template_library import SectionSpec, TemplateSpec
-
-TemplateLanguage = Literal["en", "hi", "mr"]
-
-
-def _ai(key: str, title: str, instructions: str, *, required: bool = True) -> SectionSpec:
-    return {
-        "key": key,
-        "title": title,
-        "kind": "ai",
-        "instructions": f"{instructions.strip()}\n\n{GROUNDING_RULE_IN}",
-        "fixed_text": "",
-        "required": required,
-    }
-
-
-def _fixed(key: str, title: str, text: str, *, required: bool = True) -> SectionSpec:
-    return {
-        "key": key,
-        "title": title,
-        "kind": "fixed",
-        "instructions": "",
-        "fixed_text": text.strip("\n"),
-        "required": required,
-    }
-
-
-def _template(
-    *,
-    name: str,
-    language: TemplateLanguage,
-    description: str,
-    case_type: str,
-    procedural_stage: str,
-    objective: str,
-    sections: list[SectionSpec],
-) -> TemplateSpec:
-    return {
-        "name": name,
-        "description": f"{STARTER_DISCLAIMERS[language]}\n\n{description.strip()}",
-        "case_type": case_type,
-        "procedural_stage": procedural_stage,
-        "objective": objective,
-        "language": language,
-        "sections": sections,
-        "is_starter": True,
-    }
-
+from verdictum.legal_content.in_builders import ai_section as _ai
+from verdictum.legal_content.in_builders import fixed_section as _fixed
+from verdictum.legal_content.in_builders import starter_template as _template
+from verdictum.services.template_library import TemplateSpec
 
 # =========================================================================== T1-T3 s.138 legal notice
 # verify (advocate): NI Act s.138 provisos (a) presentation within six months or the validity period (RBI:

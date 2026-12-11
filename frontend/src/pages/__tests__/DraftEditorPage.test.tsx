@@ -17,7 +17,7 @@ import {
 } from '../../features/drafts/__tests__/draftFixtures';
 import { makeDocument } from '../../features/documents/__tests__/documentFixtures';
 import { emptyResponse, errorResponse, installFetchMock, jsonResponse, type FetchMock } from '../../test/fetchMock';
-import { makeFirm, makeMe, makeMeta } from '../../test/fixtures';
+import { makeFirm, makeIndiaFirm, makeMe, makeMeta } from '../../test/fixtures';
 import { enterText, LocationDisplay, renderWithProviders } from '../../test/utils';
 import DraftEditorPage from '../DraftEditorPage';
 
@@ -799,5 +799,49 @@ describe('DraftEditorPage – sources of a deleted document (OB-3)', () => {
     expect(screen.getAllByRole('button', { name: /^Forrás megnyitása: / })).toHaveLength(4);
     expect(screen.queryByRole('button', { name: deletedChip })).not.toBeInTheDocument();
     expect(screen.queryByTestId('deleted-sources')).not.toBeInTheDocument();
+  });
+});
+
+describe('DraftEditorPage – export', () => {
+  it('keeps the single Word export button for a Hungarian firm', async () => {
+    const api = setup(makeDetail());
+    api.on(
+      'GET',
+      `${VERSIONS_PATH}/1/export.docx`,
+      () =>
+        new Response('PK', {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'Content-Disposition': 'attachment; filename="Fizetesi_felszolitas_v1.docx"',
+          },
+        }),
+    );
+    const downloads: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      downloads.push(this.download);
+    });
+    const { user } = renderPage();
+    await waitForEditor();
+    expect(screen.queryByTestId('draft-export-menu')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Exportálás Word-be' }));
+    await waitFor(() => expect(downloads).toEqual(['Fizetesi_felszolitas_v1.docx']));
+    const calls = api.callsTo('GET', `${VERSIONS_PATH}/1/export.docx`);
+    expect(calls.map((call) => call.url.search)).toEqual(['']); // the review copy, as before
+  });
+
+  it('offers an India-profile firm the export menu, and checks the open points before the filing copy', async () => {
+    const api = setup(makeDetail());
+    api.on('GET', '/api/meta', makeMeta({ pdf_export: true }));
+    const { user } = renderPage('', CASE_ID, makeMe({ firm: makeIndiaFirm() }));
+    await waitForEditor();
+    expect(screen.queryByRole('button', { name: 'Exportálás Word-be' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Exportálás' }));
+    const filingPdf = (): HTMLElement => screen.getByRole('menuitem', { name: 'Benyújtási példány (PDF)' });
+    await waitFor(() => expect(filingPdf()).not.toHaveAttribute('aria-disabled')); // once the meta has arrived
+    await user.click(filingPdf());
+    const dialog = await screen.findByRole('dialog', { name: 'A benyújtási példány letöltése előtt' });
+    expect(within(dialog).getByTestId('filing-check-missing')).toHaveTextContent('a kijavítás határideje');
+    expect(api.callsTo('GET', /\/export\.pdf/)).toHaveLength(0);
   });
 });

@@ -398,6 +398,42 @@ describe('AdminAuditPage', () => {
     expect(within(rows[2]!).getByText('Successful sign-in')).toBeInTheDocument();
   });
 
+  it('names a draft export by its format and copy: Word or PDF, review or filing copy (OB-32)', async () => {
+    // `draft.exported` of `backend/verdictum/api/drafts.py`; entries before 2026-12-11 carry neither `format`
+    // nor `mode` and were all the Word file of the review copy.
+    setup([
+      makeAuditEntry({ id: '88888888-8888-4888-8888-888888888821', action: 'draft.exported', details: { version_no: 1 } }),
+      makeAuditEntry({
+        id: '88888888-8888-4888-8888-888888888822',
+        action: 'draft.exported',
+        details: { version_no: 1, format: 'pdf', mode: 'review', bytes: 5000 },
+      }),
+      makeAuditEntry({
+        id: '88888888-8888-4888-8888-888888888823',
+        action: 'draft.exported',
+        details: { version_no: 2, format: 'docx', mode: 'filing', bytes: 9000 },
+      }),
+      makeAuditEntry({
+        id: '88888888-8888-4888-8888-888888888824',
+        action: 'draft.exported',
+        details: { version_no: 2, format: 'pdf', mode: 'filing', bytes: 9000 },
+      }),
+    ]);
+    renderWithProviders(<AdminAuditPage />, { me: makeAdmin({ locale: 'en' }) });
+    const rows = await screen.findAllByTestId('audit-row');
+    const labels = ['Draft exported (DOCX)', 'Draft exported (PDF)', 'Filing copy exported (DOCX)', 'Filing copy exported (PDF)'];
+    labels.forEach((label, index) => {
+      expect(within(rows[index]!).getByText(label)).toBeInTheDocument();
+      expect(within(rows[index]!).getByText('draft.exported')).toBeInTheDocument();
+    });
+    for (const locale of ['en', 'hu', 'hi', 'mr'] as const) {
+      await ensureLanguageLoaded(locale);
+      for (const key of ['draft_exported_pdf', 'draft_exported_filing_docx', 'draft_exported_filing_pdf']) {
+        expect(i18n.exists(`admin:audit.actions.${key}`, { lng: locale }), `${locale}: ${key}`).toBe(true);
+      }
+    }
+  });
+
   it.each([
     [
       'en',

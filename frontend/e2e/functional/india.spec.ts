@@ -32,7 +32,12 @@
  *   badges, the language and India case-type filters (a combination without templates shows the empty
  *   state), a Marathi starter template opened; the AI costs in rupees at the deployment's rate
  *   (`usd_inr_rate` of `/api/meta`) on the dashboard tile, the usage page and the budget field, whose
- *   upper limit is shown with Indian (lakh) grouping when exceeded (nothing is saved).
+ *   upper limit is shown with Indian (lakh) grouping when exceeded (nothing is saved). Court papers (added
+ *   2026-12-11): the admin's details for court papers entered on *Account security*; on a new SARFAESI case
+ *   with one document, a draft from the DRT Vakil Patra starter prints the court and the admin's printed
+ *   name and marks the empty enrolment number as missing; the filing copy, as Word and (where the server has
+ *   LibreOffice, `pdf_export` of `/api/meta`) as PDF, first lists that missing field, then downloads: the
+ *   Word file without the review copy's AI notice.
  * - 49 (the firm's clerk in their Hindi interface, and the advocate in their Marathi one; added
  *   2026-11-12, FU-32): on a Hindi case the advocate opened (the Hindi receipt and the English notice and
  *   ledger) and made the clerk an editor of, a question in Hindi gets an answer framed in Hindi, ending
@@ -77,7 +82,9 @@
  * Data: 40, 41, 49 and 50 each create a case (unique title) with documents, 41 two questions, an analysis
  * run and a draft, and 49 two questions and a draft; the cases of 40 and 41 are deleted in `finally` (best
  * effort, a soft failure), the cases of 49 and 50 also after a timeout (`deferCleanup`, run by the file's
- * `afterEach`). 42 changes nothing. 50 switches firm C's AI vision on for a while and puts it back off, as
+ * `afterEach`). 42 creates a case with one document and a draft, deleted in `finally` (also after a
+ * timeout), and sets the admin's details for court papers for a while, put back as they were (also after a
+ * timeout). 50 switches firm C's AI vision on for a while and puts it back off, as
  * the seed has it (also after a timeout), and leaves its AI vision usage rows (at $0 with the demo
  * provider). 51 adds two to four hearings (purposes starting `E2E 51`) to the seeded case DA/2026/0121 and
  * makes the clerk a viewer of it, and deletes and undoes both (also after a timeout, and at its next start
@@ -85,8 +92,8 @@
  * tomorrow is claimed by the reminder pass before it is deleted. No account's language changes (the advocate
  * keeps Marathi, the clerk Hindi). AI requests of
  * the 30 per hour and user: 41 makes 4 of the advocate's (two questions, the facts step, one draft), 49 one
- * of the advocate's and two of the clerk's (a question, one draft); uploads: 9 of the admin's (6 in 40,
- * one refused, and 3 in 50) and 7 of the advocate's (4 in 41, 3 in 49) 100 per hour. Every test signs out
+ * of the advocate's and two of the clerk's (a question, one draft); uploads: 10 of the admin's (6 in 40,
+ * one refused, 1 in 42 and 3 in 50) and 7 of the advocate's (4 in 41, 3 in 49) 100 per hour. Every test signs out
  * at the end.
  */
 import type { Locator, Page, Response } from '@playwright/test';
@@ -139,6 +146,8 @@ import {
   uploadDocuments,
   waitForDocuments,
   waitForDownload,
+  zipEntries,
+  zipText,
 } from './support';
 import { cliAvailable, runCli } from './support-cli';
 import { auditIds, newAuditEntries, openAdminPage, pickDay, shiftDay } from './support-g2';
@@ -966,6 +975,9 @@ function rate(value: number): string {
 const MAX_BUDGET_USD = 100_000;
 
 test('42 India starter templates, taxonomy filters and rupee amounts', async ({ page }) => {
+  // The clean-ups of the court-papers step (a case, and the admin's details for court papers).
+  const CASE_CLEANUP = `42-case-${RUN_STAMP}`;
+  const PROFILE_CLEANUP = `42-advocate-profile-${RUN_STAMP}`;
   await signInAs(page, IN_ADMIN);
   try {
     await test.step('the starter templates in English, Hindi and Marathi', async () => {
@@ -1085,10 +1097,146 @@ test('42 India starter templates, taxonomy filters and rupee amounts', async ({ 
       const after = await apiJson<{ monthly_ai_budget_usd: number | string | null }>(page, '/api/admin/settings');
       expect(Number(after.monthly_ai_budget_usd)).toBe(budget);
     });
+
+    await test.step('court papers: the advocate details, a Vakil Patra and its filing copy in Word and PDF', async () => {
+      // The admin's details for court papers, on Account security; put back as they were afterwards.
+      const before = await apiJson<AdvocateProfileRow>(page, '/api/auth/me/advocate-profile');
+      deferCleanup(PROFILE_CLEANUP, IN_ADMIN, "put back the admin's details for court papers", async (cleanupPage) => {
+        await apiJson(cleanupPage, '/api/auth/me/advocate-profile', { method: 'PUT', json: before });
+      });
+      const printedName = uniqueName('ADV. E2E ADVOCATE');
+      await page.goto('/account/security');
+      const card = page.getByTestId('advocate-profile-card');
+      await expect(card.getByRole('heading', { name: tr('account:advocate_profile.title'), exact: true })).toBeVisible({
+        timeout: CONTENT_TIMEOUT,
+      });
+      const nameField = card.getByRole('textbox', { name: tr('account:advocate_profile.name'), exact: true });
+      await expect(nameField).toBeVisible({ timeout: CONTENT_TIMEOUT });
+      await nameField.fill(printedName);
+      await card.getByRole('textbox', { name: tr('account:advocate_profile.designation'), exact: true }).fill('Advocate');
+      await card.getByRole('textbox', { name: tr('account:advocate_profile.enrolment_no'), exact: true }).fill('');
+      const [saved] = await Promise.all([
+        page.waitForResponse((candidate) => answers(candidate, 'PUT', '/api/auth/me/advocate-profile'), {
+          timeout: CONTENT_TIMEOUT,
+        }),
+        card.getByRole('button', { name: tr('account:advocate_profile.save'), exact: true }).click(),
+      ]);
+      expect(saved.status(), 'PUT /api/auth/me/advocate-profile').toBe(200);
+      await expect(notificationWith(page, tr('account:advocate_profile.saved'))).toBeVisible();
+      expect(await apiJson<AdvocateProfileRow>(page, '/api/auth/me/advocate-profile')).toMatchObject({
+        name: printedName,
+        designation: 'Advocate',
+        enrolment_no: null,
+      });
+
+      // A SARFAESI case at the filing stage, with its court, and one processed document.
+      const created = await createCaseViaApi(page, {
+        title: uniqueName('E2E court papers'),
+        case_type: 'sarfaesi',
+        procedural_stage: 'filing',
+        content_language: 'en',
+        court_name: DRT_COURT,
+      });
+      deferCaseDeletion(CASE_CLEANUP, IN_ADMIN, created.id, `the case "${created.title}"`);
+      await uploadDocuments(page, created.id, [`in/${FILES.notice}`]);
+      await waitForDocuments(page, created.id, [FILES.notice]);
+
+      // A draft from the Vakil Patra starter, offered for the case's type and stage.
+      await page.goto(`/cases/${created.id}/drafts`);
+      const draftsTab = page.getByTestId('drafts-tab');
+      await draftsTab.getByRole('button', { name: tr('drafts:new_draft'), exact: true }).first().click();
+      const dialog = page.getByRole('dialog', { name: tr('drafts:new.title'), exact: true });
+      const template = dialog.getByRole('radio', { name: VAKALATNAMA_TEMPLATE, exact: true });
+      await expect(template).toBeVisible({ timeout: CONTENT_TIMEOUT });
+      await template.click();
+      const title = uniqueName('e2e-vakalatnama');
+      await dialog.getByRole('textbox', { name: tr('drafts:new.title_label'), exact: true }).fill(title);
+      const draftsPath = `/api/cases/${created.id}/drafts`;
+      const [response] = await Promise.all([
+        page.waitForResponse((candidate) => answers(candidate, 'POST', draftsPath), { timeout: CONTENT_TIMEOUT }),
+        dialog.getByRole('button', { name: tr('drafts:new.submit'), exact: true }).click(),
+      ]);
+      failOnRateLimit('Generating the draft', 'ai', response.status(), response.headers()['retry-after']);
+      expect(response.status(), 'POST /drafts').toBe(202);
+      const summary = (await response.json()) as { id: string };
+      const openName = { name: tr('drafts:list.open', { title }), exact: true };
+      const row = draftsTab.getByTestId('draft-row').filter({ has: page.getByRole('link', openName) });
+      await expect(row, 'waiting for the draft generation').toHaveAttribute('data-generation', /^(idle|failed)$/, {
+        timeout: JOB_TIMEOUT,
+      });
+      await expect(row, 'the draft generation failed').toHaveAttribute('data-generation', 'idle');
+
+      // Stored: the court in the cause title, the admin's printed name, the empty enrolment number marked.
+      const draft = await apiJson<DraftDetailBody>(page, `/api/drafts/${summary.id}`);
+      const text = (draft.current?.content.sections ?? [])
+        .flatMap((section) => section.paragraphs.map((paragraph) => paragraph.text))
+        .join('\n');
+      expect(text).toContain(`IN THE HON'BLE ${DRT_COURT}`);
+      expect(text).toContain(printedName);
+      expect(text).toContain(`[[MISSING: ${MISSING_ENROLMENT_LABEL}]]`);
+
+      // The filing copy as Word: the check lists the missing field first, then the clean file downloads.
+      await row.getByRole('link', openName).click();
+      await expect(pageHeading(page, title)).toBeVisible({ timeout: CONTENT_TIMEOUT });
+      const exportMenu = page.getByTestId('draft-export-menu');
+      const filingCheck = page.getByRole('dialog', { name: tr('drafts:export_menu.check_title'), exact: true });
+      await exportMenu.click();
+      await page.getByTestId('export-filing-docx').click();
+      await expect(filingCheck).toBeVisible();
+      await expect(filingCheck.getByTestId('filing-check-missing')).toContainText(MISSING_ENROLMENT_LABEL);
+      const word = await waitForDownload(page, () => filingCheck.getByTestId('filing-check-download').click());
+      expect(word.suggestedFilename()).toBe(`${title}_v1_filing.docx`);
+      const wordBytes = await downloadBytes(word);
+      expect(wordBytes.subarray(0, 4).toString('latin1'), 'the Word file is not a ZIP archive').toBe('PK\u0003\u0004');
+      const documentPart = zipEntries(wordBytes).find((entry) => entry.name === 'word/document.xml');
+      expect(documentPart, 'no word/document.xml in the filing copy').toBeDefined();
+      const documentXml = zipText(wordBytes, documentPart!);
+      expect(documentXml, 'the filing copy lacks the printed name').toContain(printedName);
+      expect(documentXml, 'the filing copy carries the review notice').not.toContain(REVIEW_NOTICE_EN);
+
+      // The filing copy as PDF, where the server converts with LibreOffice.
+      const meta = await apiJson<{ pdf_export?: boolean }>(page, '/api/meta');
+      await exportMenu.click();
+      const pdfItem = page.getByTestId('export-filing-pdf');
+      if (meta.pdf_export !== true) {
+        await expect(pdfItem).toHaveAttribute('aria-disabled', 'true');
+        await page.keyboard.press('Escape');
+        test.info().annotations.push({ type: 'pdf', description: 'the server has no LibreOffice: PDF item disabled' });
+        return;
+      }
+      await pdfItem.click();
+      await expect(filingCheck).toBeVisible();
+      const pdf = await waitForDownload(page, () => filingCheck.getByTestId('filing-check-download').click());
+      expect(pdf.suggestedFilename()).toBe(`${title}_v1_filing.pdf`);
+      const pdfBytes = await downloadBytes(pdf);
+      expect(pdfBytes.subarray(0, 5).toString('latin1'), 'the PDF does not start with %PDF-').toBe('%PDF-');
+      expect(pdfBytes.length, 'the PDF is too small to hold the paper').toBeGreaterThan(5_000);
+    });
   } finally {
+    await cleanUpNow(page, CASE_CLEANUP);
+    await cleanUpNow(page, PROFILE_CLEANUP);
     await trySignOut(page);
   }
 });
+
+/** The DRT Vakil Patra starter (`VAKALATNAMA_APPLICANT` of `backend/verdictum/legal_content/in_drt_templates.py`). */
+const VAKALATNAMA_TEMPLATE = 'Vakalatnama / Vakil Patra – applicant side (DRT)';
+/** A fictional court, typed in capitals as it is printed after "IN THE HON'BLE". */
+const DRT_COURT = 'DEBTS RECOVERY TRIBUNAL – I, SAMPLE CITY';
+/** The English label of the missing enrolment number (`MISSING_VALUE_LABELS` of `services/templates.py`). */
+const MISSING_ENROLMENT_LABEL = "advocate's enrolment number";
+/** The review copy's AI notice in English (`docx_export.py`): never in the filing copy. */
+const REVIEW_NOTICE_EN = 'AI-assisted draft – must be reviewed by an advocate';
+
+/** `GET /api/auth/me/advocate-profile`. */
+interface AdvocateProfileRow {
+  name: string | null;
+  designation: string | null;
+  enrolment_no: string | null;
+  phone: string | null;
+  email: string | null;
+  office_address: string | null;
+}
 
 // ---------------------------------------------------------------------------------------------
 // 49 Q&A and a draft in Hindi, on a Hindi case, in the Hindi interface

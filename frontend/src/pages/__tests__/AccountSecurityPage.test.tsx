@@ -45,6 +45,15 @@ const SESSIONS: SessionInfo[] = [
   },
 ];
 
+const EMPTY_ADVOCATE = {
+  name: null,
+  designation: null,
+  enrolment_no: null,
+  phone: null,
+  email: null,
+  office_address: null,
+};
+
 const enrollingMe = (): Me =>
   makeMe({
     mfa_enrollment_required: true,
@@ -54,7 +63,8 @@ const enrollingMe = (): Me =>
 function setup(): FetchMock {
   return installFetchMock()
     .on('GET', '/api/auth/sessions', SESSIONS)
-    .on('GET', '/api/auth/me', makeMe());
+    .on('GET', '/api/auth/me', makeMe())
+    .on('GET', '/api/auth/me/advocate-profile', EMPTY_ADVOCATE);
 }
 
 function render(me: Me = makeMe()) {
@@ -662,5 +672,75 @@ describe('AccountSecurityPage — hearing reminders (India profile)', () => {
       within(card).getByRole('switch', { name: (name) => name.startsWith(t('hearing_reminders.label_morning')) }),
     ).toBeChecked();
     expect(within(card).getByRole('heading', { name: t('hearing_reminders.title') })).toBeInTheDocument();
+  });
+});
+
+describe('AccountSecurityPage — advocate details for court papers (India profile)', () => {
+  const advocate = (overrides: Partial<Me> = {}): Me => makeIndiaMe({ locale: 'en', ...overrides });
+
+  it('shows the card only to users of India-profile firms', async () => {
+    const hu = setup().on('GET', '/api/meta', makeMeta());
+    const { unmount } = render();
+    expect(await screen.findByTestId('profile-card')).toBeInTheDocument();
+    expect(screen.queryByTestId('advocate-profile-card')).not.toBeInTheDocument();
+    expect(hu.callsTo('GET', '/api/auth/me/advocate-profile')).toHaveLength(0);
+    unmount();
+
+    setup().on('GET', '/api/meta', makeMeta());
+    render(advocate());
+    const card = await screen.findByTestId('advocate-profile-card');
+    expect(within(card).getByRole('heading', { name: 'Your details for court papers' })).toBeInTheDocument();
+    expect(await within(card).findByRole('textbox', { name: 'Name as printed' })).toHaveValue('');
+    expect(within(card).getByRole('button', { name: 'Save details' })).toBeDisabled();
+  });
+
+  it('saves every field with PUT, blank fields as null', async () => {
+    const api = setup().on('GET', '/api/meta', makeMeta());
+    api.on('GET', '/api/auth/me/advocate-profile', { ...EMPTY_ADVOCATE, phone: '+91 90000 00000' });
+    api.on('PUT', '/api/auth/me/advocate-profile', (request) => jsonResponse(request.body));
+    const { user } = render(advocate());
+    const card = await screen.findByTestId('advocate-profile-card');
+    const name = await within(card).findByRole('textbox', { name: 'Name as printed' });
+    expect(within(card).getByRole('textbox', { name: 'Mobile number(s)' })).toHaveValue('+91 90000 00000');
+    await enterText(user, name, '  ADV. A. B. EXAMPLE ');
+    await enterText(user, within(card).getByRole('textbox', { name: 'Bar Council enrolment number' }), 'MAH/1/2020');
+    await enterText(user, within(card).getByRole('textbox', { name: 'Office address' }), 'Office 1,\nPune');
+    await user.click(within(card).getByRole('button', { name: 'Save details' }));
+    await waitFor(() =>
+      expect(api.callsTo('PUT', '/api/auth/me/advocate-profile')[0]?.body).toEqual({
+        name: 'ADV. A. B. EXAMPLE',
+        designation: null,
+        enrolment_no: 'MAH/1/2020',
+        phone: '+91 90000 00000',
+        email: null,
+        office_address: 'Office 1,\nPune',
+      }),
+    );
+    expect(await screen.findByText('Your details for court papers were saved.')).toBeInTheDocument();
+    await waitFor(() => expect(within(card).getByRole('button', { name: 'Save details' })).toBeDisabled());
+  });
+
+  it('refuses a value that is too long and shows a server error in the card', async () => {
+    const api = setup().on('GET', '/api/meta', makeMeta());
+    api.on('PUT', '/api/auth/me/advocate-profile', () => errorResponse(422, 'validation_error'));
+    const { user } = render(advocate());
+    const card = await screen.findByTestId('advocate-profile-card');
+    const enrolment = await within(card).findByRole('textbox', { name: 'Bar Council enrolment number' });
+    await enterText(user, enrolment, 'x'.repeat(61));
+    expect(await within(card).findByText('This is too long.')).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: 'Save details' })).toBeDisabled();
+    await user.clear(enrolment);
+    await enterText(user, enrolment, 'MAH/1/2020');
+    await user.click(within(card).getByRole('button', { name: 'Save details' }));
+    await waitFor(() => expect(within(card).getByRole('alert')).toBeInTheDocument());
+  });
+
+  it.each(['hi', 'mr'] as const)('is translated in the %s interface', async (language) => {
+    setup().on('GET', '/api/meta', makeMeta());
+    render(advocate({ locale: language }));
+    const t = i18n.getFixedT(language, 'account');
+    const card = await screen.findByTestId('advocate-profile-card');
+    expect(within(card).getByRole('heading', { name: t('advocate_profile.title') })).toBeInTheDocument();
+    expect(await within(card).findByRole('button', { name: t('advocate_profile.save') })).toBeDisabled();
   });
 });

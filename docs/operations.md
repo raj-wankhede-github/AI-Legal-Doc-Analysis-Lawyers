@@ -414,7 +414,9 @@ Two things to know:
 - Security fixes in the base images (`python:3.12-slim-bookworm`, `node:24-alpine`, `caddy:2-alpine`,
   `postgres:17-alpine`) arrive only when the images are rebuilt or pulled: `docker compose build --pull` then
   `docker compose up -d`. The web image also runs `apk upgrade` at build time, so a rebuild picks up Alpine fixes
-  before a new `caddy:2-alpine` tag carries them.
+  before a new `caddy:2-alpine` tag carries them. Tesseract, LibreOffice Writer (the PDF export, since 2026-12-11) and
+  the fonts of the api image are Debian packages installed at build time: their fixes arrive with a rebuild that does
+  not reuse the cached package layer (a new base image, or `docker compose build --pull --no-cache api`).
 
 Locally, `make security` runs bandit, pip-audit and `npm audit --audit-level=high --omit=dev`.
 
@@ -508,6 +510,9 @@ Also consider:
 | `ai_request_failed` | The provider rejected the request, or its response was unusable; retrying the same request does not help | Check the `ai_usage` error code and the provider request id in Admin → Usage (latest calls), and the API/worker logs |
 | Answers look generic or "canned"; a "DEMO MODE" badge ("DEMÓ MÓD" in Hungarian) is shown | `VERDICTUM_LLM_PROVIDER=demo` | Expected in demo mode; configure a real provider ([Deployment §8](deployment.md#8-choosing-the-ai-provider-claude-api-or-amazon-bedrock)) |
 | Cannot create a case (`validation_error` on case type or stage) | The firm has no active taxonomy | Admin → Settings: create at least one case type and one procedural stage |
+| The PDF items of a draft's *Export* menu are disabled ("PDF export is not available on this server"); `GET /api/drafts/{id}/versions/{n}/export.pdf` answers `503 pdf_unavailable` | The API finds no LibreOffice: an API outside the api image, a custom image, or a `VERDICTUM_LIBREOFFICE_PATH` that names a missing program (nothing else is tried then) | Use the standard api image, or install LibreOffice and set (or clear) `VERDICTUM_LIBREOFFICE_PATH`, then `docker compose up -d`; `GET /api/meta` then reports `pdf_export: true` ([§12.4](#124-pdf-export-of-drafts-libreoffice)) |
+| A PDF export fails with `503 pdf_failed` ("The PDF could not be created", "took too long" or "The PDF converter is busy") | The conversion failed, took longer than `VERDICTUM_PDF_TIMEOUT_SECONDS`, or every conversion slot of the process stayed busy for that long | `docker compose logs api` (lines `pdf export: …`); try again, or export the Word file meanwhile; if it keeps happening, raise the timeout or `VERDICTUM_PDF_MAX_CONCURRENT` within the memory limit ([§12.4](#124-pdf-export-of-drafts-libreoffice)) |
+| On Windows (the API running natively), every PDF export fails with `503 pdf_failed` and the API logs `pdf export: the temporary directory path is too long for LibreOffice on Windows (… characters, at most 130): set TEMP to a shorter directory` | `TEMP` points to a directory so deep that LibreOffice's profile path would pass 130 characters; LibreOffice crashes beyond about 147 ([Deployment §5.11](deployment.md#511-pdf-export-of-drafts-libreoffice)) | Set `TEMP` (and `TMP`) of the API process to a short directory, for example `C:\Temp`, and restart the API |
 | `docker compose --profile demo run --rm seed` exits with `error: refusing to load demo data into a production environment` | `VERDICTUM_ENV=production` (also the compose default when the variable is unset) | Expected: demo accounts must not exist in production. Seed only an evaluation stack ([Deployment §9.1](deployment.md#91-demo-data-evaluation-only)) |
 | The seed says the demo data is already loaded, or refuses because demo addresses already exist | The seed never changes existing data | On an evaluation stack only: start from an empty database ([§12.3](#123-resetting-a-demo-or-development-database)) |
 | `backup.sh: the db service is not running` | Backup started while the stack is down | `docker compose up -d db`, then rerun |
@@ -570,6 +575,27 @@ seed never changes existing data:
   before migration `0002`, see [Development §4](development.md#4-running-the-app-locally).
 - Never reset or seed a database that holds client data. The seed refuses production mode unless it is
   explicitly overridden ([Deployment §9.1](deployment.md#91-demo-data-evaluation-only)).
+
+### 12.4 PDF export of drafts (LibreOffice)
+
+Since 2026-12-11 the `api` container converts drafts to PDF with LibreOffice
+([Deployment §5.11](deployment.md#511-pdf-export-of-drafts-libreoffice)). The settings an operator may change:
+
+- `VERDICTUM_PDF_MAX_CONCURRENT` (default 2): conversions at once **per API process**, so `VERDICTUM_API_WORKERS` ×
+  this value LibreOffice processes can run together (4 with the defaults). Each takes an estimated 150 to 250 MB (not
+  measured on the stack) next to the API processes, within the `api` limits of 1536 MB memory and 256 PIDs (threads
+  count too). Watch `docker stats` while several lawyers export; raise `mem_limit` before raising this value or
+  `VERDICTUM_API_WORKERS`, or lower it on a small host.
+- `VERDICTUM_PDF_TIMEOUT_SECONDS` (default 60, 5 to 600): the longest a conversion, or the wait for a free slot, may
+  take; then the request fails with `503 pdf_failed` and the LibreOffice process tree is killed.
+- `VERDICTUM_LIBREOFFICE_PATH` (default empty: the image's `soffice`): only for an API outside the image.
+
+After `docker compose up -d` (or a restart of `api`), the first PDF of each API process is slower: the process first
+builds a LibreOffice profile from a blank Word file. The API logs `pdf export: converted in … s (… bytes)` for each
+conversion and a warning with the reason when one fails, times out or waits too long for a slot; never the document's
+text (LibreOffice's own output is discarded). On Windows outside Docker, a warning that the temporary directory path is
+too long means `TEMP` must be shorter (see the troubleshooting table above). A failed conversion leaves no
+`draft.exported` audit entry.
 
 ## 13. Incident response basics
 

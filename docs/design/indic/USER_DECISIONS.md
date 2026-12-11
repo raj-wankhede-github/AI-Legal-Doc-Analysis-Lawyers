@@ -655,3 +655,44 @@ What that means:
   top-level `*.md` files), as well as weekly and by hand (pull request #79). This replaces the choice of 2026-11-05
   ("Weekly and by hand please"). A docs-only pull request does not run it; a push to `main` does not either (the pull
   request ran it on the same code).
+
+## Court papers of a DRT practice: templates, filing copy, Word and PDF (2026-12-10)
+
+The product owner's messages of 2026-12-10, verbatim (the folder of a real practice is named only as "[the
+advocate's folder]": its name, the clients and the cases stay out of the repository):
+
+> "take reference documents required for the tests from folder: [the advocate's folder] … SA Drafting. VP Drafting …
+> IA Draft … Service Affidavit … Stay Application … Praecipe … Vakalatnama … Undertaking … These are the actual
+> documents that lawyers use. Only take as reference and create drafting based on this. See what else you can take
+> reference from here to be good at drafting the document and export in PDF and WORD both."
+
+> "VP means Vakil Patra"
+
+> "its her entire work in that one single folder, make verdictum such that she can use it right out of the box
+> without any bugs in the app."
+
+> "please ignore hungarian for now. We dont need it and i have plans to remove it later."
+
+The choices the owner picked from the agent's options, each as offered:
+- **Scope:** "8 papers + SA set (Recommended)": the securitisation application (s.17 SARFAESI), Vakil Patra,
+  interlocutory application, stay application, praecipe, service affidavit and undertaking, plus the companions of the
+  securitisation application: synopsis and list of dates, affidavit in support, memorandum of address and docket.
+- **Languages:** "English only (Recommended)" (her filed papers are all in English; the Marathi documents in the
+  folder are the scanned supporting documents and orders).
+- **PDF:** "LibreOffice converts Word (Recommended)": the PDF is the Word file converted, so both look the same.
+- **Filing copy:** "Clean copy + warning (Recommended)": a second export next to the review copy, without the AI notice,
+  section headings or sources list; before the download Verdictum lists the unfilled `[[MISSING: …]]` fields and the
+  unverified paragraphs (a warning, not a block), and the missing fields stay visible in red in the file.
+- **Where it runs:** "this is her own PC but she uses different user on this PC. SHe will be using verdictum inside
+  this very laptop." **AI:** "Local models only". **Order:** "Her folder first (Recommended)".
+
+What that means:
+- **Templates:** the India profile gets court-paper starter templates for these papers, in English, written from the
+  structure and conventions of the papers in the folder (no text, name, case or amount of them is copied). Hungarian
+  templates and behaviour stay as they are.
+- **The advocate's details** (name, designation, enrolment number, phone, e-mail, office address) are kept per user on
+  *Account security* and printed by the templates; the case's court details fill the cause title.
+- **Export:** Word and PDF, each as the review copy (as before) or the filing copy; PDF through LibreOffice on the
+  server.
+- **Later:** her other file types, a test run on her whole folder, her matter register in the hearing diary and her
+  setup on this laptop are separate pull requests ([follow-ups](../../follow-ups.md)).

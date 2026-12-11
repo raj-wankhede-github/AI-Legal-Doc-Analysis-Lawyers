@@ -155,7 +155,7 @@ flowchart TB
 |---|---|---|---|---|
 | `web` | Caddy 2 (alpine), static build of the SPA | TLS termination and automatic certificates, Host validation, security headers, upload size limits at the edge, SPA hosting with immutable asset caching, redacted access log | `deploy/Caddyfile`, `frontend/Dockerfile` | One per host |
 | SPA | React 19, Mantine 9, TanStack Query 5, React Router 7, i18next | All screens; cookie-based API client with CSRF header; polling of job-backed resources; English, Hungarian, Hindi and Marathi (the last two machine-translated) | `frontend/src/` | Static files |
-| `api` | Python 3.12, FastAPI, SQLAlchemy 2.1, uvicorn | HTTP API under `/api` (78 operations), authentication and MFA, authorization, upload validation and encryption, search, synchronous Q&A, DOCX export, admin | `backend/verdictum/main.py`, `backend/verdictum/api/` | `WEB_CONCURRENCY` processes; stateless (sessions live in PostgreSQL) |
+| `api` | Python 3.12, FastAPI, SQLAlchemy 2.1, uvicorn | HTTP API under `/api` (78 operations), authentication and MFA, authorization, upload validation and encryption, search, synchronous Q&A, DOCX export and, since 2026-12-11, PDF export through LibreOffice (a child process), admin | `backend/verdictum/main.py`, `backend/verdictum/api/` | `WEB_CONCURRENCY` processes; stateless (sessions live in PostgreSQL) |
 | `worker` | Same image, `python -m verdictum.worker` | Polls the job table; runs `document.ingest`, `analysis.run`, `draft.generate`, `draft.revise`, `draft.email` (the e-mail about a batch draft), `budget_alert.email` (the AI budget alert e-mail, over SMTP when configured), `email_change.notice` (the notice of a changed sign-in address), `hearing.reminder`; recovers stale jobs; housekeeping of rate-limit buckets and old sessions | `backend/verdictum/worker.py`, `backend/verdictum/jobs.py` | More replicas (`FOR UPDATE SKIP LOCKED`) |
 | `migrate` | Same image, Alembic | Applies the schema, RLS policies, the append-only audit trigger and least-privilege grants, then exits | `backend/alembic/` | One-shot per deploy |
 | `db` | PostgreSQL 17 (alpine) | System of record, job queue, rate-limit counters, full-text search per content language (Hungarian, English, Devanagari), RLS | `deploy/postgres/init/01-roles.sh` | Vertically; managed PostgreSQL later |
@@ -513,6 +513,25 @@ source (file, location, quote, verified or not, and whether the document was del
 their citation numbers as on the screen. The texts are the interface's texts of the analysis and Q&A tabs in the
 language of the result (Hungarian for a Hungarian firm, else the case language). Tests:
 `test_docx_export_results.py`.
+
+**Filing copy and PDF** (since 2026-12-11). The same route takes `mode=filing`, and a second route,
+`GET /api/drafts/{draft_id}/versions/{version_no}/export.pdf`, exists for both modes. Both services sit in the API
+process, next to `docx_export.py`, and run synchronously in the request (no job):
+
+- `services/docx_filing.py` builds the filing copy, the clean court copy, from the same version content: no notice,
+  comments or sources; A4 with the court's margins, Times New Roman 14 pt, and a layout chosen by section key (cause
+  title, signature, verification or jurat, docket, list of dates) with typed numbering turned into Word numbering
+  ([Workflows §2.11.1](workflows.md#2111-the-filing-copy-india-profile)).
+- `services/pdf_export.py` converts either Word file to PDF with LibreOffice, run headless as a child process of the
+  API process (the api image contains LibreOffice Writer and substitute fonts). The route builds the DOCX, commits to
+  end the read transaction, converts in the request's worker thread within a per-process semaphore
+  (`VERDICTUM_PDF_MAX_CONCURRENT`) and a timeout, then audits `draft.exported` (`format`, `mode`, `bytes`) and
+  commits. Each conversion has its own temporary directory and LibreOffice profile; the route is rate limited
+  (`pdf-export`, 60 per hour per user).
+
+The interface offers both copies, as Word and PDF, to India-profile firms only; Hungarian firms keep the Word button
+and the review copy. Security controls: [security.md](security.md#filing-copy-and-pdf-export). Tests:
+`test_docx_filing.py`, `test_pdf_export.py`, `test_drafts_export_api.py`.
 
 ### 6.8 Background job lifecycle
 
@@ -900,7 +919,7 @@ rollout.
 | 18 | Startup does not block the demo provider in production; the worker does not run the startup safety checks | Low | The UI shows a demo-mode badge; `.env.example` documents the provider choice; compose gives the worker the API's environment | Refuse `demo` in production unless explicitly allowed; call `check_startup` in the worker |
 | 19 | Module boundaries (for example `ai/` not importing `services/`) are kept by convention only | Low | Code review; the boundaries hold today | Add an import-linter contract to CI |
 | 20 | **Devanagari OCR accuracy is measured on fictional pages only.** The proof pages read at character error rates of 0.58 % (Hindi, with the `tessdata_best` `script/Devanagari` model since 2026-11-03; the same with the Debian "fast" `hin` model before, which misread the cheque number, OB-1), 0.15 % (Marathi, Debian "fast" `mar`) and 0.61 % (degraded Marathi). The Hindi and Marathi low-confidence threshold of 83 comes from 220 degraded readings of the same pages with the Debian models: it flags none of the 152 readings within 5 % error, but misses 8 of the 68 worse ones; the product owner confirmed it on 2026-10-27. No real Indian scans were measured. | Medium | Page confidences and warnings are shown; the OCR self-test gates the image's models in CI; vision can re-read low-confidence pages where the firm enables it; the `tessdata_best` `hin`, `mar` and `eng` models were measured and were not better overall (worse on the clean pages and on most degraded readings, 0.15 percentage points better on the degraded page); for Hindi the `tessdata_best` `script/Devanagari` model was (2026-11-03) | Measure on real (consented) scans from Indian firms; change only `LOW_CONFIDENCE_THRESHOLDS` or the model table |
-| 21 | **Indian legal content and the Hindi and Marathi UI are not reviewed** (the India prompts, 24 categories, 9 starter templates, demo fixtures, Hindi and Marathi word lists, the machine-translated UI) | High | Statutory references are marked "verify"; starter templates are flagged and their DOCX carries an advocate-review notice; the UI shows an *MT* badge; the prompts ask for uncertainty markers | Review by an Indian advocate and by Hindi and Marathi native speakers before any client demo in India (agreed by the product owner, not started as of 2026-10-27) |
+| 21 | **Indian legal content and the Hindi and Marathi UI are not reviewed** (the India prompts, 37 categories, 25 starter templates, demo fixtures, Hindi and Marathi word lists, the machine-translated UI) | High | Statutory references are marked "verify"; starter templates are flagged and their DOCX carries an advocate-review notice; the UI shows an *MT* badge; the prompts ask for uncertainty markers | Review by an Indian advocate and by Hindi and Marathi native speakers before any client demo in India (agreed by the product owner, not started as of 2026-10-27) |
 | 22 | **Devanagari search has no stemming accuracy guarantee.** It uses the `simple` configuration with a light suffix stripper, and its stopword and stem lists await a native speaker's review | Medium | Prefix matching on light stems; digits, danda, nukta and chandrabindu folded; tests on the sample texts | A native-speaker evaluation (for example 50 queries) before switching to PostgreSQL's `hindi` configuration, which would be a new partial index plus a search-profile entry |
 | 23 | **The Devanagari token estimate is a guess.** One token per Devanagari code point is conservative, so large Hindi or Marathi cases are truncated earlier than necessary | Low | Truncation is recorded and shown (`context_info`) | Calibrate with the token-counting API on the India demo case; change `estimate_tokens` only |
 | 24 | **Broken Devanagari text layers stay broken without Tesseract.** The legacy-font checks are calibrated on synthetic Shree-Lipi and Kruti Dev layers; other legacy fonts are not recognised | Low | `text_layer_suspect` warning; the Docker image ships Tesseract with the Hindi and Marathi models | Add a real Shree-Lipi PDF from a Maharashtra firm as a test fixture; recommend the Docker image |

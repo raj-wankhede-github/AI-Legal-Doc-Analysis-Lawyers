@@ -106,6 +106,9 @@ class MetaResponse(BaseModel):
     # Whether this deployment sends e-mail (VERDICTUM_SMTP_HOST set): a lawyer is told that a batch draft
     # (FU-8) is ready by e-mail only then.
     email_enabled: bool = False
+    # Whether this deployment can export drafts as PDF (LibreOffice found; VERDICTUM_LIBREOFFICE_PATH): the
+    # draft editor of India-profile firms disables its PDF items otherwise.
+    pdf_export: bool = False
 
 
 class HealthResponse(BaseModel):
