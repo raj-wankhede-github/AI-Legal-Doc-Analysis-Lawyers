@@ -11,6 +11,11 @@
 3. A Tesseract confidence below the language's threshold (60; 83 for Hindi and Marathi, calibrated) gives
    ``ocr_low_confidence``. If the vision fallback is enabled, vision is tried for that page and its text
    replaces the low-confidence result.
+4. **Cross-check** (``VERDICTUM_OCR_CROSS_CHECK``, Marathi only): a page Tesseract read with the main model is
+   read again with a second model (``mar_best``), and only the letter confusions named in
+   :data:`verdictum.languages.OCR_CROSS_CHECKS` are corrected where the second reading has the right letter at
+   the same place (:func:`cross_check_text`; Marathi: व that the main model read as ब). The page text, its
+   lines and its confidence stay those of the main model. Without the second model the check is skipped.
 
 Languages: ``VERDICTUM_OCR_LANGUAGES`` is the deployment allow-list (for example ``hun+eng+hin+mar``). Each
 document is read with the models of its content language only (:func:`resolve_ocr_languages`: ``hu`` →
@@ -25,12 +30,13 @@ language string is built from constants and validated again before use.
 
 from __future__ import annotations
 
+import difflib
 import enum
 import io
 import logging
 import math
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -38,7 +44,12 @@ import pytesseract
 from PIL import Image
 
 from verdictum.config import Settings
-from verdictum.languages import tesseract_languages_for
+from verdictum.languages import (
+    OCR_CROSS_CHECKS,
+    is_content_language,
+    tesseract_cross_check_for,
+    tesseract_languages_for,
+)
 from verdictum.services.ingestion import (
     WARNING_OCR_FAILED,
     WARNING_OCR_LANGUAGE_UNAVAILABLE,
@@ -56,6 +67,11 @@ MAX_VISION_PNG_BYTES = 5 * 1024 * 1024 - 64 * 1024  # provider limit is 5 MiB; k
 LOW_CONFIDENCE_THRESHOLD = 60.0  # the PageOcr default; per language: languages.LOW_CONFIDENCE_THRESHOLDS
 TESSERACT_TIMEOUT_S = 180
 DEFAULT_LANGUAGES = "hun+eng"  # fallback for an invalid VERDICTUM_OCR_LANGUAGES
+# A differing stretch of the two readings longer than this (characters) is not cross-checked: there the
+# readings went apart (another line order, a lost line), and a letter of one is not in the same place in the
+# other.
+CROSS_CHECK_MAX_BLOCK = 120
+_TOKEN_RE = re.compile(r"\S+")
 _LANGUAGES_RE = re.compile(r"^[A-Za-z0-9_]{2,32}(?:\+[A-Za-z0-9_]{2,32}){0,7}$")
 
 PageMethod = Literal["text", "ocr", "vision"]
@@ -81,6 +97,15 @@ class OcrFailedError(Exception):
 class OcrResult:
     text: str  # normalised
     confidence: float | None  # mean word confidence 0..100, None when no words were recognised
+
+
+@dataclass(frozen=True)
+class CrossCheck:
+    """The cross-check of a document's pages: the Tesseract ``-l`` value of the second reading and the
+    (main model's letter, right letter) pairs it may correct (:func:`resolve_ocr_cross_check`)."""
+
+    languages: str
+    letters: tuple[tuple[str, str], ...]
 
 
 @dataclass
@@ -112,6 +137,20 @@ def resolve_ocr_languages(settings: Settings, content_language: str) -> str | No
     return tesseract_languages_for(ocr_languages(settings), content_language)
 
 
+def resolve_ocr_cross_check(settings: Settings, content_language: str) -> CrossCheck | None:
+    """The cross-check for documents of ``content_language`` (``None``: none, or switched off).
+
+    Only with Tesseract, ``VERDICTUM_OCR_CROSS_CHECK`` on and the language's primary model allowed; today
+    only Marathi has one (``mar_best+eng``).
+    """
+    if settings.ocr_engine != "tesseract" or not settings.ocr_cross_check:
+        return None
+    languages = tesseract_cross_check_for(ocr_languages(settings), content_language)
+    if languages is None or not is_content_language(content_language):
+        return None
+    return CrossCheck(languages=languages, letters=OCR_CROSS_CHECKS[content_language].letters)
+
+
 def missing_language_packs(settings: Settings) -> list[str]:
     """Allowed Tesseract models that are not installed (``[]`` when OCR is off or Tesseract is absent).
 
@@ -125,7 +164,15 @@ def missing_language_packs(settings: Settings) -> list[str]:
         installed = set(pytesseract.get_languages(config=""))
     except (pytesseract.TesseractNotFoundError, pytesseract.TesseractError, OSError, RuntimeError):
         return []
-    return [code for code in ocr_languages(settings).split("+") if code not in installed]
+    wanted = ocr_languages(settings).split("+")
+    if settings.ocr_cross_check:
+        allowed = ocr_languages(settings)
+        wanted += [
+            check.model
+            for language, check in OCR_CROSS_CHECKS.items()
+            if tesseract_cross_check_for(allowed, language) is not None
+        ]
+    return [code for code in dict.fromkeys(wanted) if code not in installed]
 
 
 def render_scale(
@@ -200,6 +247,51 @@ def run_tesseract(image: Image.Image, *, languages: str, timeout: int = TESSERAC
     return OcrResult(text=normalize_text(text), confidence=confidence)
 
 
+def cross_check_text(primary: str, second: str, letters: Sequence[tuple[str, str]]) -> tuple[str, int]:
+    """Correct the letter confusions ``letters`` of ``primary`` where ``second`` has the right letter there.
+
+    ``letters`` holds (main model's letter, right letter) pairs, e.g. ``("ब", "व")``. The two readings are
+    aligned word by word, then character by character inside each stretch where they differ; a letter of
+    ``primary`` is replaced only where both readings have a single differing letter in the same place and the
+    pair is one of ``letters``. Everything else (other differences, line breaks, words only one reading has)
+    stays as ``primary`` has it. Returns the text and the number of letters changed.
+    """
+    pairs = set(letters)
+    wrong = {first for first, _ in pairs}
+    if not pairs or not second or not any(letter in primary for letter in wrong):
+        return primary, 0
+    tokens = list(_TOKEN_RE.finditer(primary))
+    other = second.split()
+    chars = list(primary)
+    changed = 0
+    words = difflib.SequenceMatcher(None, [token.group(0) for token in tokens], other, autojunk=False)
+    for tag, i1, i2, j1, j2 in words.get_opcodes():
+        if tag != "replace":
+            continue
+        ours: list[str] = []
+        where: list[int | None] = []
+        for k in range(i1, i2):
+            if k > i1:
+                ours.append(" ")
+                where.append(None)
+            start = tokens[k].start()
+            for offset, letter in enumerate(tokens[k].group(0)):
+                ours.append(letter)
+                where.append(start + offset)
+        theirs = " ".join(other[j1:j2])
+        if not any(letter in wrong for letter in ours) or max(len(ours), len(theirs)) > CROSS_CHECK_MAX_BLOCK:
+            continue
+        inner = difflib.SequenceMatcher(None, "".join(ours), theirs, autojunk=False)
+        for tag2, a1, a2, b1, b2 in inner.get_opcodes():
+            if tag2 != "replace" or a2 - a1 != 1 or b2 - b1 != 1:
+                continue
+            position = where[a1]
+            if position is not None and (ours[a1], theirs[b1]) in pairs:
+                chars[position] = theirs[b1]
+                changed += 1
+    return ("".join(chars), changed) if changed else (primary, 0)
+
+
 # --------------------------------------------------------------------------- vision helpers
 def encode_png(image: Image.Image) -> bytes:
     buffer = io.BytesIO()
@@ -229,6 +321,7 @@ class PageOcr:
     ``languages`` is the Tesseract string of the document's content language (:func:`resolve_ocr_languages`;
     ``None``: no model for it). Left out, it is the Hungarian value ``resolve_ocr_languages(settings, "hu")``
     (``hun+eng``), never the whole allow-list. ``threshold`` is the language's low-confidence threshold.
+    ``cross_check`` is the language's cross-check (:func:`resolve_ocr_cross_check`; ``None``: none).
     """
 
     def __init__(
@@ -238,16 +331,21 @@ class PageOcr:
         vision: VisionFn | None = None,
         languages: str | _Unset | None = _Unset.TOKEN,
         threshold: float = LOW_CONFIDENCE_THRESHOLD,
+        cross_check: CrossCheck | None = None,
     ) -> None:
         if isinstance(languages, _Unset):
             languages = resolve_ocr_languages(settings, "hu")
         if languages is not None and not _LANGUAGES_RE.fullmatch(languages):
             raise ValueError("invalid Tesseract language string")
+        if cross_check is not None and not _LANGUAGES_RE.fullmatch(cross_check.languages):
+            raise ValueError("invalid Tesseract language string")
         self.tesseract_enabled = settings.ocr_engine == "tesseract"
         self.languages: str | None = languages
         self.threshold = threshold
         self.vision = vision
+        self.cross_check = cross_check
         self._tesseract_missing = False
+        self._cross_check_missing = False
 
     @property
     def tesseract_missing(self) -> bool:
@@ -280,6 +378,7 @@ class PageOcr:
                 result: OcrResult | None = None
                 try:
                     result = run_tesseract(image, languages=self.languages)
+                    result = self._cross_checked(result, image)
                 except TesseractUnavailableError:
                     self._tesseract_missing = True
                     logger.warning("tesseract unavailable; OCR falls back")
@@ -301,6 +400,28 @@ class PageOcr:
             warning = WARNING_OCR_UNAVAILABLE
         return OcrOutcome(text_layer, "text", None, [warning])
 
+    def _cross_checked(self, result: OcrResult, image: Image.Image) -> OcrResult:
+        """``result`` with the cross-check's letter corrections (unchanged when there is none or it fails)."""
+        check = self.cross_check
+        if check is None or self._cross_check_missing:
+            return result
+        if not any(first in result.text for first, _ in check.letters):
+            return result
+        try:
+            second = run_tesseract(image, languages=check.languages)
+        except TesseractUnavailableError:
+            self._cross_check_missing = True
+            logger.warning("ocr cross-check model unavailable; the cross-check is skipped")
+            return result
+        except OcrFailedError:
+            logger.warning("ocr cross-check failed on a page; the main reading is kept")
+            return result
+        text, changed = cross_check_text(result.text, second.text, check.letters)
+        if not changed:
+            return result
+        logger.info("ocr cross-check corrected letters", extra={"letters": changed})
+        return OcrResult(text=text, confidence=result.confidence)
+
     def _from_tesseract(
         self, result: OcrResult, render: RenderFn, text_layer: str, *, allow_vision: bool
     ) -> OcrOutcome:
@@ -316,19 +437,23 @@ class PageOcr:
 
 
 __all__ = [
+    "CROSS_CHECK_MAX_BLOCK",
     "DEFAULT_LANGUAGES",
     "LOW_CONFIDENCE_THRESHOLD",
     "MAX_RENDER_PIXELS",
     "OCR_DPI",
+    "CrossCheck",
     "OcrFailedError",
     "OcrOutcome",
     "OcrResult",
     "PageOcr",
     "TesseractUnavailableError",
+    "cross_check_text",
     "encode_png",
     "missing_language_packs",
     "ocr_languages",
     "render_scale",
+    "resolve_ocr_cross_check",
     "resolve_ocr_languages",
     "run_tesseract",
     "vision_png",

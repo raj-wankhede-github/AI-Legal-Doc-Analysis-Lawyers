@@ -78,10 +78,16 @@
  *   FU-51), whose English e-mail to the admin is read and deleted too; without them those steps are skipped
  *   with an annotation. The firm's reminder times are read on *Admin > Settings* and *Account security* (the
  *   card and the two switches; nothing is changed).
+ * - 52 (the firm's admin, English interface; added 2026-12-11, OB-33): on a new Marathi case, the fictional
+ *   scan `samples/ocr-smoke/mr_inkspread.pdf` (spread ink, on which the main Marathi model reads some व as ब) is
+ *   uploaded as Marathi. Where Tesseract reads it (the Docker stack), its text, through the API and in the
+ *   viewer, has पावती, वाहनाची and सुनावणीचे, never पाबती, बाहनाची or सुनाबणीचे, and keeps the real ब of जबाब,
+ *   थकबाकी and बोजा; a case search for पावती finds the scan. Without Tesseract it records `ocr_unavailable`
+ *   and skips the checks with the annotation `ocr`.
  *
- * Data: 40, 41, 49 and 50 each create a case (unique title) with documents, 41 two questions, an analysis
+ * Data: 40, 41, 49, 50 and 52 each create a case (unique title) with documents, 41 two questions, an analysis
  * run and a draft, and 49 two questions and a draft; the cases of 40 and 41 are deleted in `finally` (best
- * effort, a soft failure), the cases of 49 and 50 also after a timeout (`deferCleanup`, run by the file's
+ * effort, a soft failure), the cases of 49, 50 and 52 also after a timeout (`deferCleanup`, run by the file's
  * `afterEach`). 42 creates a case with one document and a draft, deleted in `finally` (also after a
  * timeout), and sets the admin's details for court papers for a while, put back as they were (also after a
  * timeout). 50 switches firm C's AI vision on for a while and puts it back off, as
@@ -92,8 +98,8 @@
  * tomorrow is claimed by the reminder pass before it is deleted. No account's language changes (the advocate
  * keeps Marathi, the clerk Hindi). AI requests of
  * the 30 per hour and user: 41 makes 4 of the advocate's (two questions, the facts step, one draft), 49 one
- * of the advocate's and two of the clerk's (a question, one draft); uploads: 10 of the admin's (6 in 40,
- * one refused, 1 in 42 and 3 in 50) and 7 of the advocate's (4 in 41, 3 in 49) 100 per hour. Every test signs out
+ * of the advocate's and two of the clerk's (a question, one draft); uploads: 11 of the admin's (6 in 40,
+ * one refused, 1 in 42, 3 in 50 and 1 in 52) and 7 of the advocate's (4 in 41, 3 in 49) 100 per hour. Every test signs out
  * at the end.
  */
 import type { Locator, Page, Response } from '@playwright/test';
@@ -2260,6 +2266,89 @@ test('51 hearing diary: court details, a hearing and its outcome, the calendar a
   } finally {
     if (clerk) await closePage(clerk);
     await cleanUpNow(page, CLEANUP);
+    await trySignOut(page);
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// 52 A Marathi scan with spread ink: व is read as व (the Marathi OCR cross-check, OB-33)
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * The fictional proof page of OB-33 (`samples/ocr-smoke/mr_inkspread.pdf`, 12 pt, spread ink like a photocopy of
+ * a photocopy): the Debian `mar` model reads the व of three words as ब, and the second reading with `mar_best`
+ * corrects them. `read` are the words as the page has them, `misread` the main reading's forms, `kept` words
+ * whose ब is real and stays.
+ */
+const INKSPREAD_SCAN = {
+  name: 'mr_inkspread.pdf',
+  read: ['पावती', 'वाहनाची', 'सुनावणीचे'],
+  misread: ['पाबती', 'बाहनाची', 'सुनाबणीचे'],
+  kept: ['जबाब', 'थकबाकी', 'बोजा'],
+} as const;
+
+test('52 a Marathi scan with spread ink: व is read as व, not as ब', async ({ page }) => {
+  const CASE = '52 case';
+  await signInAs(page, IN_ADMIN);
+  try {
+    const meta = await apiJson<MetaRow>(page, '/api/meta');
+    const created = await createCaseViaApi(page, {
+      title: uniqueName('E2E Marathi scan'),
+      case_type: 'cheque_dishonour',
+      procedural_stage: 'pre_litigation',
+      content_language: 'mr',
+    });
+    deferCaseDeletion(CASE, IN_ADMIN, created.id, `the case "${created.title}"`);
+    await page.goto(`/cases/${created.id}/documents`);
+    await expect(caseTab(page, 'documents')).toHaveAttribute('aria-selected', 'true', { timeout: CONTENT_TIMEOUT });
+
+    let readByTesseract = false;
+    await test.step('uploaded as Marathi: Tesseract reads the व of the scan as व', async () => {
+      await uploadInLanguage(page, created.id, 'mr', [INKSPREAD_SCAN.name], 1, 'ocr-smoke');
+      const [document] = await waitForDocuments(page, created.id, [INKSPREAD_SCAN.name]);
+      if (!document) throw new Error(`${INKSPREAD_SCAN.name} is missing`);
+      expect(document.content_language).toBe('mr');
+      const detail = await apiJson<DocumentDetailRow>(page, `/api/documents/${document.id}`);
+      const firstPage = detail.pages[0];
+      if (!firstPage) throw new Error(`${INKSPREAD_SCAN.name} has no pages`);
+      const state = `ocr_engine=${meta.ocr_engine}, method ${firstPage.method}, warnings: ${document.warnings.join(', ') || 'none'}`;
+      if (firstPage.method !== 'ocr') {
+        // No Tesseract on this stack (a local stack without the image): the page has no text to check. AI vision
+        // is not called either, as Tesseract reads this page above the threshold of 83 where it is installed.
+        expect(document.warnings, `${INKSPREAD_SCAN.name}: ${state}`).toContain('ocr_unavailable');
+        test.info().annotations.push({ type: 'ocr', description: `no Tesseract, the व/ब check is skipped (${state})` });
+        return;
+      }
+      readByTesseract = true;
+      test.info().annotations.push({ type: 'ocr', description: `Tesseract read ${INKSPREAD_SCAN.name} (${state})` });
+      const pageText = await apiJson<PageTextRow>(page, `/api/documents/${document.id}/pages/${firstPage.page_no}`);
+      for (const word of [...INKSPREAD_SCAN.read, ...INKSPREAD_SCAN.kept]) {
+        expect(pageText.text, `the recognised text has "${word}"`).toContain(word);
+      }
+      for (const word of INKSPREAD_SCAN.misread) {
+        expect(pageText.text, `the recognised text has the misreading "${word}"`).not.toContain(word);
+      }
+      // In the viewer: the page text, in Marathi, with the corrected words and the real ब words.
+      await page.getByRole('link', { name: tr('documents:list.open', { name: INKSPREAD_SCAN.name }), exact: true }).click();
+      await expect(pageHeading(page, INKSPREAD_SCAN.name)).toBeVisible({ timeout: CONTENT_TIMEOUT });
+      const text = page.getByTestId('page-text');
+      await expect(text).toHaveAttribute('lang', 'mr', { timeout: CONTENT_TIMEOUT });
+      for (const word of [...INKSPREAD_SCAN.read, ...INKSPREAD_SCAN.kept]) await expect(text).toContainText(word);
+      for (const word of INKSPREAD_SCAN.misread) await expect(text).not.toContainText(word);
+      await expect(page.getByTestId('document-language-bar').getByText(tr('documents:ocr_badge'), { exact: true })).toBeVisible();
+      await page.getByRole('link', { name: tr('documents:viewer.back'), exact: true }).click();
+      await expect(documentRow(page, INKSPREAD_SCAN.name)).toBeVisible({ timeout: CONTENT_TIMEOUT });
+    });
+
+    await test.step('a search for a word with व finds the scan', async () => {
+      if (!readByTesseract) return;
+      // Before the cross-check the page held "पाबती", so the case search found nothing for "पावती".
+      const [hit, ...more] = await searchAndCompare(page, created.id, 'पावती', (mark) => mark.startsWith('पाव'));
+      expect(more, 'one passage of the scan holds the word').toEqual([]);
+      expect(hit?.filename).toBe(INKSPREAD_SCAN.name);
+    });
+  } finally {
+    await cleanUpNow(page, CASE);
     await trySignOut(page);
   }
 });

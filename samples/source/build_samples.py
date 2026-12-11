@@ -232,12 +232,15 @@ def simulate_scan(
     noise_level: float = 1.0,
     jpeg_quality: int = JPEG_QUALITY,
     subject: str | None = None,
+    ink_spread: int = 0,
 ) -> None:
     """Rasterise page 1 of ``text_pdf`` and save it as an image-only, scan-like PDF.
 
     The keyword defaults are the values of the Hungarian invoice scan (its bytes depend on them). The Indian
     sample set passes its own resolution, skew, blur, noise (``noise_level`` scales both the paper unevenness
-    and the sensor grain), seed, JPEG quality and subject line.
+    and the sensor grain), seed, JPEG quality and subject line. ``ink_spread`` thickens the strokes by that many
+    pixels (a 3x3 minimum filter per pixel, at the scan resolution), as toner spreads on a photocopy of a
+    photocopy; 0, the default, leaves the image as it was.
     """
     import numpy as np
     import pypdfium2 as pdfium
@@ -254,6 +257,8 @@ def simulate_scan(
         pdf.close()
 
     rng = np.random.default_rng(noise_seed)
+    for _ in range(ink_spread):
+        gray = gray.filter(ImageFilter.MinFilter(3))
     # Slight skew of the sheet on the glass, then scanner optics softness.
     gray = gray.rotate(rotation_deg, resample=Image.Resampling.BICUBIC, expand=False, fillcolor=255)
     gray = gray.filter(ImageFilter.GaussianBlur(radius=blur))

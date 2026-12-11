@@ -51,6 +51,24 @@
       "enforce_must_contain": false,
       "sha256": "e42a6a8a085d700a773d6f3c143182d3c0a1d5a01235efbf3f372e5a8b744222",
       "size_bytes": 326142
+    },
+    {
+      "file": "mr_inkspread.pdf",
+      "content_language": "mr",
+      "ground_truth": "mr_inkspread.gt.txt",
+      "target_cer": 0.05,
+      "max_cer": 0.04,
+      "must_contain": [
+        "पावती",
+        "वाहनाची",
+        "सुनावणीचे",
+        "जबाब",
+        "थकबाकी",
+        "बोजा"
+      ],
+      "enforce_must_contain": true,
+      "sha256": "e479bbd54df5006040e56f64a465cc2a92a27ea66843ce577112a4ef687c7c94",
+      "size_bytes": 126377
     }
   ]
 }

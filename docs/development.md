@@ -599,13 +599,14 @@ screenshots.
 
 ### 8.3 Functional browser journeys
 
-`frontend/e2e/functional/` holds 50 Playwright journeys (52 tests, the two phone journeys at two sizes) that carry out
+`frontend/e2e/functional/` holds 51 Playwright journeys (53 tests, the two phone journeys at two sizes) that carry out
 the workflows in Chromium against a running stack: the ten core workflows of 2026-11-04 (sign-in with two-step
 verification, upload until processed, search, the facts step, Q&A, drafting and the Word download, the account
 switcher, the "AI budget used up" screens, an admin page refused, the language switch) and since 2026-11-05 accounts
 and sign-in (11 to 19), administration (20 to 29), cases, documents, analysis and drafting (30 to 38), and the India
 profile, the Hindi and Marathi interface, phone width and accessibility (40 to 48, and since 2026-11-12 49, AI
-output on a Hindi case, and 50, the firm's AI vision switch) ([Testing
+output on a Hindi case, and 50, the firm's AI vision switch; since 2026-11-16 51, the hearing diary; since 2026-12-11
+52, a Marathi scan with spread ink whose व is read as व) ([Testing
 §6.1](testing.md#61-functional-browser-journeys-playwright), [ADR
 0018](adr/0018-functional-end-to-end-tests-with-playwright.md)).
 
@@ -722,19 +723,22 @@ The masks, the tolerance and when to update:
 
 The ingestion pipeline OCRs image-only PDF pages with Tesseract (`backend/verdictum/services/ingestion/ocr.py`)
 through `pytesseract`, which looks for the `tesseract` executable on the `PATH`. The Docker image installs
-`tesseract-ocr`, `tesseract-ocr-hun`, `tesseract-ocr-eng` and `tesseract-ocr-mar`, and as `hin.traineddata` the
-`tessdata_best` `script/Devanagari` model, pinned by commit and SHA-256
-([Deployment §5.9](deployment.md#59-ocr-languages-and-language-packs)); on a developer machine it is optional.
+`tesseract-ocr`, `tesseract-ocr-hun`, `tesseract-ocr-eng` and `tesseract-ocr-mar`, as `hin.traineddata` the
+`tessdata_best` `script/Devanagari` model and as `mar_best.traineddata` the `tessdata_best` `mar` model of the Marathi
+cross-check (since 2026-12-11, [OB-33](open-bugs.md#ob-33-marathi-ocr-reads-the-letter-va-as-ba-on-photocopied-scans)),
+both pinned by commit and SHA-256 ([Deployment §5.9](deployment.md#59-ocr-languages-and-language-packs)); on a developer
+machine it is optional.
 
 | Situation | Result |
 |---|---|
 | Tesseract with `hun` + `eng` (and `hin` + `mar`) data on the `PATH` | Scanned pages are OCRed at 300 DPI with the models of the document's language (`hun+eng`, `eng`, `hin+eng` or `mar+eng`); a mean confidence below the language's threshold adds an `ocr_low_confidence` warning: 60 for Hungarian and English, 83 for Hindi and Marathi ([Testing §3.3](testing.md#33-real-tesseract-tests-and-the-ocr-proof)) |
 | Tesseract without the `hin` or `mar` data | Hungarian and English scans are unaffected (each document uses only its own language's models). The worker logs `ocr.language_pack_missing` at start-up. Hindi or Marathi scans are not read with their model: Tesseract 5.3.0 prints `Failed loading language 'mar'` (or `'hin'`) but does not fail; it reads the page with `eng` alone and returns Latin-letter garbage at low confidence (about 40 on the OCR proof pages), so the page is stored as OCR text with the warning `ocr_low_confidence`, or re-read by vision where that is enabled (checked in the api image on 2026-10-26 with a tessdata folder lacking the model). Set `VERDICTUM_OCR_LANGUAGES=hun+eng` to skip them instead (`ocr_language_unavailable`) |
+| Tesseract without `mar_best` | Marathi scans are read once with `mar+eng`, without the cross-check that corrects व read as ब; the worker lists `mar_best` in `ocr.language_pack_missing`, and each Marathi document with a scanned page that holds a ब logs `ocr cross-check model unavailable; the cross-check is skipped` once. `VERDICTUM_OCR_CROSS_CHECK=false` turns the check off |
 | Tesseract missing, or `VERDICTUM_OCR_ENGINE=none` | Scanned pages keep their (empty) text layer and the document gets an `ocr_unavailable` warning. Text PDFs and DOCX are unaffected |
 | `VERDICTUM_OCR_VISION_FALLBACK=true` with a non-demo provider | Pages Tesseract cannot read (or reads with low confidence) are transcribed by Claude vision; this sends page images to the provider |
 | `VERDICTUM_OCR_VISION_FALLBACK=true` with the demo provider (since 2026-11-12, [FU-30](follow-ups.md#fu-30-the-firms-ai-vision-switch-on-a-test-stack)) | The same pages, in firms whose own switch is on, get the demo provider's simulated reading: a fixed text per content language marked `[DEMO]` (`backend/verdictum/ai/demo/vision_texts.json`), method `vision`, an `ocr.vision` usage row at $0. No image leaves the process. A test aid for the switch and the vision badge; without Tesseract every scan of such a firm reads this way |
 
-Installing Tesseract with all four models, as in the image:
+Installing Tesseract with all five models, as in the image:
 
 - **Windows:** the installer from the UB Mannheim build of Tesseract
   (<https://github.com/UB-Mannheim/tesseract/wiki>). In its component list, pick Hindi, Marathi and Hungarian among
@@ -752,21 +756,31 @@ Installing Tesseract with all four models, as in the image:
   there. With the `hin` model of the packages, `hi_clean.pdf` reads its cheque number `004512` wrongly, and
   `test_real_tesseract_reads_devanagari_scans[hi_clean]` and `test_real_tesseract_passes_the_self_test` fail
   ([OB-1](open-bugs.md#ob-1-hindi-ocr-proof-page-misreads-the-cheque-number)).
+- **And the Marathi cross-check model of the image:** download
+  <https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/e12c65a915945e4c28e237a9b52bc4a8f39a0cec/mar.traineddata>,
+  check that its SHA-256 is `799405456528ffd688bc8173ea9179c0646120436ac35099dccb175c4c70f652` and save it as
+  `mar_best.traineddata` next to the others, keeping `mar.traineddata` as it is. Without it Marathi scans are read
+  without the cross-check, and `mr_inkspread.pdf` is skipped by `test_real_tesseract_reads_devanagari_scans` and
+  left out of `test_real_tesseract_passes_the_self_test`.
 
-Then `tesseract --list-langs` must list `eng`, `hin`, `hun` and `mar`. Seven backend tests need a local Tesseract
-and are skipped without it; six of them also need the `mar` model, four of those `hin` too, and
-`test_real_tesseract_passes_the_self_test` needs all four ([Testing §3.3](testing.md#33-real-tesseract-tests-and-the-ocr-proof)).
+Then `tesseract --list-langs` must list `eng`, `hin`, `hun`, `mar` and `mar_best`. Eight backend tests need a local
+Tesseract and are skipped without it; seven of them also need the `mar` model, five of those `hin` too, and
+`test_real_tesseract_passes_the_self_test` needs the four models of the allow-list, and `mar_best` to read all four
+proof pages ([Testing §3.3](testing.md#33-real-tesseract-tests-and-the-ocr-proof)).
 
 **OCR self-test.** `cd backend && .venv/Scripts/python -m verdictum.ocr_selftest --fixtures ../samples/ocr-smoke`
 reads the Hindi and Marathi OCR proof pages exactly as ingestion does and checks them: the four models `hun`, `eng`,
-`hin` and `mar` are installed, every page is read by Tesseract with a numeric confidence, the Hindi and Marathi
+`hin` and `mar` are installed, and `mar_best` while the Marathi cross-check is on (`VERDICTUM_OCR_CROSS_CHECK`, by
+default on), every page is read by Tesseract with a numeric confidence, the Hindi and Marathi
 pages give at least 200 letters with a Devanagari share of at least 0.6, and each file matches its manifest entry;
 the manifest's `max_cer` and `enforce_must_contain` apply only when set (today: gate CER at most 0.03 on both clean
-pages, the tokens of `mr_clean`; `--report-only` ignores them). It prints one
+pages and 0.04 on `mr_inkspread`, the tokens of `hi_clean`, `mr_clean` and `mr_inkspread`; `--report-only` ignores
+them). It prints one
 JSON line per page (CER, confidence, time) and exits 1 on a failed gate. It needs no database, no `.env` and no
 network, and exits 1 with `tesseract binary not found` on a machine without Tesseract. `--tessdata-dir DIR` reads the
 pages a second time with the models in `DIR` (for example the larger `tessdata_best` models) and prints a comparison.
-`make ocr-smoke` builds the api image as `verdictum-indic-verify/api:indic`, checks the four models and runs the
+`make ocr-smoke` builds the api image as `verdictum-indic-verify/api:indic` (whose build fails without one of the five
+models), checks the four models of the allow-list and runs the
 self-test in a container without network, as CI does; it deletes nothing and prints the commands to remove what it
 added.
 
@@ -1028,7 +1042,7 @@ pull request created from the command line writes the same sections into its bod
     From 2026-11-05 to 2026-11-17 they ran only weekly, by hand and on a pull request that changed that file (the
     owner's choice of 2026-11-05). The ten journeys of 2026-11-04 took about 5 minutes a run; the 47 of 2026-11-05
     took 15.4 minutes locally on the Docker stack on 2026-11-06, and a CI run 16 minutes, the tests 12 of them; a
-    run of the 50 journeys and the five key screens takes about 19 minutes, so each code pull request costs about
+    run of the 51 journeys and the five key screens takes about 19 minutes, so each code pull request costs about
     19 Actions minutes more. Since 2026-11-13 it compares the five key screens of the `visual` project with
     their Linux baselines before the journeys, and a run by hand can run the screens only or write new Linux
     baselines (the input `run`; §8.4,

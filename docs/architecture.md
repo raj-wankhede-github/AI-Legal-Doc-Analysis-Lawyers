@@ -277,6 +277,9 @@ sequenceDiagram
     W->>W: re-validate, read the text layer page by page, labels in the document language
     opt page with fewer than 25 visible characters
         W->>T: render at 300 DPI, image_to_data with the document language's models (hu hun+eng, en eng, hi hin+eng, mr mar+eng)
+        opt mr page whose reading holds ब, cross-check on
+            W->>T: read again with mar_best+eng, take only ब → व where it reads व
+        end
         opt Tesseract unavailable or failed, or confidence below the language's threshold, and vision on for deployment and firm
             W->>V: transcribe_page_image with a PNG and a language hint, budget checked per page
         end
@@ -305,17 +308,21 @@ profile allows it for documents, else the firm's default, else the profile defau
 allowed, pages without text get `ocr_language_unavailable`), the low-confidence threshold (60 for `hu` and `en`;
 83 for `hi` and `mr`, calibrated on 2026-10-27 and confirmed by the product owner the same day), the stored page
 labels (`3. oldal`, `Page 3`, `पृष्ठ 3`) and the language of the chunks, which decides their search
-configuration. For Hindi, Tesseract text gets the danda back (`|` → `।`). A Hindi or Marathi text layer that is
-fragmented or in a legacy font is re-read with Tesseract only (Shree-Lipi is the primary legacy-font check, Kruti
-Dev the second); the reading replaces the layer only when it reaches the threshold and is better.
-`PATCH /api/documents/{document_id}` changes the language, drops the warnings of the previous run (the upload
-warnings `duplicate_document` and `pdf_active_content` stay) and re-runs this job (409 while the document is
-uploaded or processing, or when a concurrent request got there first; audited `document.language_changed`). Key code:
-`backend/verdictum/languages.py`, `services/ingestion/extract_pdf.py` (`text_layer_suspect`,
-`_recheck_suspect_page`), `services/ingestion/ocr.py` (`resolve_ocr_languages`), `services/ingestion/pipeline.py`
+configuration. For Hindi, Tesseract text gets the danda back (`|` → `।`). For Marathi, a page whose Tesseract text
+holds a ब is read a second time with the `tessdata_best` `mar` model (`mar_best`), and a ब that this reading has as
+व becomes व; nothing else of it is used (`VERDICTUM_OCR_CROSS_CHECK`, `languages.OCR_CROSS_CHECKS`,
+`cross_check_text`; since 2026-12-11,
+[OB-33](open-bugs.md#ob-33-marathi-ocr-reads-the-letter-va-as-ba-on-photocopied-scans)). A Hindi or Marathi text layer
+that is fragmented or in a legacy font is re-read with Tesseract only (Shree-Lipi is the primary legacy-font check,
+Kruti Dev the second); the reading replaces the layer only when it reaches the threshold and is better. `PATCH
+/api/documents/{document_id}` changes the language, drops the warnings of the previous run (the upload warnings
+`duplicate_document` and `pdf_active_content` stay) and re-runs this job (409 while the document is uploaded or
+processing, or when a concurrent request got there first; audited `document.language_changed`). Key code:
+`backend/verdictum/languages.py`, `services/ingestion/extract_pdf.py` (`text_layer_suspect`, `_recheck_suspect_page`),
+`services/ingestion/ocr.py` (`resolve_ocr_languages`, `resolve_ocr_cross_check`), `services/ingestion/pipeline.py`
 (`upload_language`, `change_content_language`). Tests: `test_ingestion_extract.py`, `test_documents_api.py`,
-`test_postgres_document_language.py`, `test_worker_ocr_packs.py`; the real Tesseract models are checked by
-`python -m verdictum.ocr_selftest` in CI ([testing.md](testing.md)).
+`test_postgres_document_language.py`, `test_worker_ocr_packs.py`, `test_ocr_cross_check.py`; the real Tesseract models
+are checked by `python -m verdictum.ocr_selftest` in CI ([testing.md](testing.md)).
 
 ### 6.3 Guided analysis step (facts → issues → evidence)
 
@@ -918,7 +925,7 @@ rollout.
 | 17 | **Key rotation is incomplete.** There is no re-encryption command, so retired master keys must be kept in `VERDICTUM_PREVIOUS_MASTER_KEYS`. CSRF tokens and MFA recovery-code hashes are derived from the *active* key only: after a rotation, write requests of existing sessions fail with `403 csrf_failed` until the app is reloaded (`GET /api/auth/me` then sets a matching `vd_csrf` cookie again) or users sign in again, and existing recovery codes stop matching until MFA is set up again. | Medium | Rotation is optional; original files and TOTP secrets stay readable through the key id in each ciphertext | Re-encryption job; a keyring check for recovery codes ([ADR 0008](adr/0008-aes-gcm-encryption-at-rest-hkdf-keys.md)) |
 | 18 | Startup does not block the demo provider in production; the worker does not run the startup safety checks | Low | The UI shows a demo-mode badge; `.env.example` documents the provider choice; compose gives the worker the API's environment | Refuse `demo` in production unless explicitly allowed; call `check_startup` in the worker |
 | 19 | Module boundaries (for example `ai/` not importing `services/`) are kept by convention only | Low | Code review; the boundaries hold today | Add an import-linter contract to CI |
-| 20 | **Devanagari OCR accuracy is measured on fictional pages only.** The proof pages read at character error rates of 0.58 % (Hindi, with the `tessdata_best` `script/Devanagari` model since 2026-11-03; the same with the Debian "fast" `hin` model before, which misread the cheque number, OB-1), 0.15 % (Marathi, Debian "fast" `mar`) and 0.61 % (degraded Marathi). The Hindi and Marathi low-confidence threshold of 83 comes from 220 degraded readings of the same pages with the Debian models: it flags none of the 152 readings within 5 % error, but misses 8 of the 68 worse ones; the product owner confirmed it on 2026-10-27. No real Indian scans were measured. | Medium | Page confidences and warnings are shown; the OCR self-test gates the image's models in CI; vision can re-read low-confidence pages where the firm enables it; the `tessdata_best` `hin`, `mar` and `eng` models were measured and were not better overall (worse on the clean pages and on most degraded readings, 0.15 percentage points better on the degraded page); for Hindi the `tessdata_best` `script/Devanagari` model was (2026-11-03) | Measure on real (consented) scans from Indian firms; change only `LOW_CONFIDENCE_THRESHOLDS` or the model table |
+| 20 | **Devanagari OCR accuracy is measured on fictional pages, and Marathi on one pilot user's pages.** The proof pages read at character error rates of 0.58 % (Hindi, with the `tessdata_best` `script/Devanagari` model since 2026-11-03; the same with the Debian "fast" `hin` model before, which misread the cheque number, OB-1), 0.15 % (Marathi, Debian "fast" `mar`), 0.61 % (degraded Marathi) and 1.53 % (a Marathi page with spread ink, with the cross-check; 2026-12-11). The Hindi and Marathi low-confidence threshold of 83 comes from 220 degraded readings of the same pages with the Debian models: it flags none of the 152 readings within 5 % error, but misses 8 of the 68 worse ones; the product owner confirmed it on 2026-10-27. Marathi OCR text was measured locally on 2026-12-11 on 15 real court scans of a pilot user (not in the repository; 159 lines of 5 pages corrected by hand): 3.02 %, 2.91 % with the cross-check that corrects व read as ब; the threshold was not measured on them, and no real Hindi scans were measured. | Medium | Page confidences and warnings are shown; the OCR self-test gates the image's models in CI; vision can re-read low-confidence pages where the firm enables it; the `tessdata_best` `hin`, `mar` and `eng` models were measured and were not better overall (worse on the clean pages and on most degraded readings, 0.15 percentage points better on the degraded page); for Hindi the `tessdata_best` `script/Devanagari` model was (2026-11-03); for Marathi the `tessdata_best` `mar` model decides ब against व since 2026-12-11 ([OB-33](open-bugs.md#ob-33-marathi-ocr-reads-the-letter-va-as-ba-on-photocopied-scans)) | Measure on real (consented) scans from Indian firms; change only `LOW_CONFIDENCE_THRESHOLDS` or the model table |
 | 21 | **Indian legal content and the Hindi and Marathi UI are not reviewed** (the India prompts, 37 categories, 25 starter templates, demo fixtures, Hindi and Marathi word lists, the machine-translated UI) | High | Statutory references are marked "verify"; starter templates are flagged and their DOCX carries an advocate-review notice; the UI shows an *MT* badge; the prompts ask for uncertainty markers | Review by an Indian advocate and by Hindi and Marathi native speakers before any client demo in India (agreed by the product owner, not started as of 2026-10-27) |
 | 22 | **Devanagari search has no stemming accuracy guarantee.** It uses the `simple` configuration with a light suffix stripper, and its stopword and stem lists await a native speaker's review | Medium | Prefix matching on light stems; digits, danda, nukta and chandrabindu folded; tests on the sample texts | A native-speaker evaluation (for example 50 queries) before switching to PostgreSQL's `hindi` configuration, which would be a new partial index plus a search-profile entry |
 | 23 | **The Devanagari token estimate is a guess.** One token per Devanagari code point is conservative, so large Hindi or Marathi cases are truncated earlier than necessary | Low | Truncation is recorded and shown (`context_info`) | Calibrate with the token-counting API on the India demo case; change `estimate_tokens` only |

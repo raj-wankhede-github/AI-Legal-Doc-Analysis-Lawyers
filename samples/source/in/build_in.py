@@ -11,8 +11,8 @@ Outputs
 -------
 * ``samples/in/``: 01 EN text PDF, 02 HI DOCX, 03 scanned MR/EN memo, 04 MR DOCX, 05 EN DOCX, ``manifest.json``
 * ``samples/source/in/ocr_ground_truth/03_cheque_return_memo_scanned.txt`` (the memo's source lines)
-* ``samples/ocr-smoke/``: ``hi_clean.pdf``, ``mr_clean.pdf``, ``mr_degraded.pdf``, their ``.gt.txt`` and
-  ``manifest.json`` (phase 1)
+* ``samples/ocr-smoke/``: ``hi_clean.pdf``, ``mr_clean.pdf``, ``mr_degraded.pdf``, ``mr_inkspread.pdf``, their
+  ``.gt.txt`` and ``manifest.json`` (phase 1 for a new or changed page; an unchanged page keeps its thresholds)
 * ``backend/tests/fixtures/ingestion/deva/deva_text_layer_mr.pdf`` and ``.source.txt``
 
 Pipeline (the HU tool chain of ``build_samples.py``, 5.4): template + ``case_facts_in`` placeholders -> HTML ->
@@ -176,6 +176,7 @@ def scan(
         noise_level=params.noise_level,
         jpeg_quality=params.jpeg_quality,
         subject=f"{f.FICTION_NOTICE[lang]}. {SCAN_SUBJECT}",
+        ink_spread=params.ink_spread,
     )
 
 
@@ -242,13 +243,27 @@ def build_docx(in_dir: Path) -> None:
 def smoke_values(fixture: oss.SmokeFixture) -> dict[str, str]:
     if len(fixture.lines) != 15:
         raise SystemExit(f"{fixture.stem}: the template has 15 lines, the fixture {len(fixture.lines)}")
-    values = {"smoke.lang": fixture.content_language, "smoke.title": f"OCR proof page {fixture.stem}"}
+    values = {
+        "smoke.lang": fixture.content_language,
+        "smoke.title": f"OCR proof page {fixture.stem}",
+        "smoke.font_pt": f"{fixture.body_pt:g}",
+    }
     values.update({f"smoke.l{index}": line for index, line in enumerate(fixture.lines, start=1)})
     return values
 
 
+def _committed_smoke_thresholds(smoke_dir: Path) -> dict[tuple[str, str], tuple[Any, Any]]:
+    """The phase-2 thresholds of the committed manifest, by (file, sha256): kept for a page whose bytes stay."""
+    path = smoke_dir / "manifest.json"
+    if not path.is_file():
+        return {}
+    entries = json.loads(path.read_text(encoding="utf-8")).get("fixtures", [])
+    return {(e["file"], e["sha256"]): (e["max_cer"], e["enforce_must_contain"]) for e in entries}
+
+
 def build_ocr_smoke(chrome: str, smoke_dir: Path, tmp: Path, font_face: str) -> None:
     smoke_dir.mkdir(parents=True, exist_ok=True)
+    committed = _committed_smoke_thresholds(smoke_dir)
     entries: list[dict[str, Any]] = []
     for fixture in oss.FIXTURES:
         text_pdf = tmp / f"{fixture.stem}_textlayer.pdf"
@@ -266,16 +281,20 @@ def build_ocr_smoke(chrome: str, smoke_dir: Path, tmp: Path, font_face: str) -> 
             lang=fixture.content_language,
         )
         write_text(smoke_dir / fixture.ground_truth, fixture.ground_truth_text())
+        sha256 = vi.sha256_file(pdf)
+        # A new or changed page starts at phase 1 (max_cer null, tokens not enforced) until it is measured in
+        # the image again; a page whose bytes did not change keeps the thresholds measured for it.
+        max_cer, enforce = committed.get((fixture.pdf, sha256), (None, False))
         entries.append(
             {
                 "file": fixture.pdf,
                 "content_language": fixture.content_language,
                 "ground_truth": fixture.ground_truth,
                 "target_cer": fixture.target_cer,
-                "max_cer": None,
+                "max_cer": max_cer,
                 "must_contain": list(fixture.must_contain),
-                "enforce_must_contain": False,
-                "sha256": vi.sha256_file(pdf),
+                "enforce_must_contain": enforce,
+                "sha256": sha256,
                 "size_bytes": pdf.stat().st_size,
             }
         )

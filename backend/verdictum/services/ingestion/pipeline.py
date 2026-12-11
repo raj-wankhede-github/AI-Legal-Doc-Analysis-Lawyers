@@ -83,6 +83,7 @@ from verdictum.services.ingestion.ocr import (
     DEFAULT_LANGUAGES,
     PageOcr,
     VisionFn,
+    resolve_ocr_cross_check,
     resolve_ocr_languages,
 )
 from verdictum.services.ingestion.validate import (
@@ -767,6 +768,7 @@ def process_document(
         vision=_vision_transcriber(db, document, settings, provider_factory or get_provider, job=job),
         languages=resolve_ocr_languages(settings, content_language),
         threshold=LOW_CONFIDENCE_THRESHOLDS[content_language],
+        cross_check=resolve_ocr_cross_check(settings, content_language),
     )
     try:
         if kind == "pdf":

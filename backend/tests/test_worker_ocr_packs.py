@@ -54,7 +54,8 @@ def test_missing_language_packs_are_logged_once_at_start(settings, monkeypatch, 
     records = _pack_warnings(caplog)
     assert len(records) == 1  # once per start, not per loop iteration
     assert records[0].levelno == logging.WARNING
-    assert records[0].missing == ["hin", "mar"]  # type: ignore[attr-defined]
+    # mar_best: the Marathi cross-check model (VERDICTUM_OCR_CROSS_CHECK, on by default).
+    assert records[0].missing == ["hin", "mar", "mar_best"]  # type: ignore[attr-defined]
     assert records[0].allowed == "hun+eng+hin+mar"  # type: ignore[attr-defined]
     assert calls == [""]
 
@@ -63,7 +64,9 @@ def test_nothing_is_logged_when_every_pack_is_installed(settings, monkeypatch, c
     settings.ocr_engine = "tesseract"
     settings.ocr_languages = "hun+eng+hin+mar"
     monkeypatch.setattr(
-        ocr_module.pytesseract, "get_languages", lambda config="": ["eng", "hin", "hun", "mar", "osd"]
+        ocr_module.pytesseract,
+        "get_languages",
+        lambda config="": ["eng", "hin", "hun", "mar", "mar_best", "osd"],
     )
     with caplog.at_level(logging.INFO, logger="verdictum.worker"):
         run_worker()

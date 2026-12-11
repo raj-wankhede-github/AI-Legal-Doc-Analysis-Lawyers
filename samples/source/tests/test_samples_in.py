@@ -257,6 +257,7 @@ def test_simulate_scan_defaults_are_the_hungarian_values(tmp_path: Path) -> None
         noise_seed=20260715,
         noise_level=1.0,
         jpeg_quality=80,
+        ink_spread=0,
     )
     assert implicit.read_bytes() == explicit.read_bytes()
     params = bi.MEMO_SCAN
@@ -277,6 +278,28 @@ def test_simulate_scan_defaults_are_the_hungarian_values(tmp_path: Path) -> None
     report = vs.Report()
     vi.check_image_only_pdf(indian, report, vi.MEMO_DPI_RANGE)
     assert report.errors == []
+
+
+def test_simulate_scan_ink_spread_thickens_the_strokes(tmp_path: Path) -> None:
+    """mr_inkspread (OB-33): ink_spread=n darkens n more pixels around every stroke; 0 changes nothing."""
+    import numpy as np
+    import pypdfium2 as pdfium
+    from PIL import Image, ImageDraw
+
+    page = Image.new("L", (595, 842), 255)
+    ImageDraw.Draw(page).rectangle((100, 100, 495, 104), fill=0)
+    source = tmp_path / "line.pdf"
+    page.save(source, "PDF", resolution=72.0)
+    created = bs.datetime(2026, 12, 11, tzinfo=bs.UTC)
+
+    def dark_pixels(spread: int) -> int:
+        out = tmp_path / f"spread{spread}.pdf"
+        bs.simulate_scan(source, out, title="t", author="a", created=created, dpi=200, ink_spread=spread)
+        image = pdfium.PdfDocument(str(out))[0].render(scale=200 / 72, grayscale=True).to_pil()
+        return int((np.asarray(image) < 128).sum())
+
+    thin, thick, thicker = dark_pixels(0), dark_pixels(1), dark_pixels(2)
+    assert 0 < thin < thick < thicker
 
 
 def test_docx_builds_are_byte_reproducible_and_tagged_for_devanagari(tmp_path: Path) -> None:
@@ -419,14 +442,29 @@ def test_ocr_smoke_manifest_has_the_phase_2_thresholds() -> None:
     manifest = json.loads((SMOKE_DIR / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["schema_version"] == 1
     entries = manifest["fixtures"]
-    assert [e["file"] for e in entries] == ["hi_clean.pdf", "mr_clean.pdf", "mr_degraded.pdf"]
-    assert [e["content_language"] for e in entries] == ["hi", "mr", "mr"]
-    assert [e["target_cer"] for e in entries] == [0.05, 0.05, None]
+    assert [e["file"] for e in entries] == ["hi_clean.pdf", "mr_clean.pdf", "mr_degraded.pdf", "mr_inkspread.pdf"]
+    assert [e["content_language"] for e in entries] == ["hi", "mr", "mr", "mr"]
+    assert [e["target_cer"] for e in entries] == [0.05, 0.05, None, 0.05]
     # Set from one measurement in the api image (WP11, 2026-10-27; samples/ocr-smoke/README.md); hi_clean's
-    # tokens since the image reads Hindi with the Devanagari model (OB-1, 2026-11-03). The generator writes the
-    # phase-1 values (null, false) again: set these after regenerating the pages.
-    assert [(e["max_cer"], e["enforce_must_contain"]) for e in entries] == [(0.03, True), (0.03, True), (None, False)]
-    assert all(f.CHEQUE_NO in e["must_contain"] for e in entries)
+    # tokens since the image reads Hindi with the Devanagari model (OB-1, 2026-11-03); mr_inkspread's on
+    # 2026-12-11 with the Marathi cross-check (OB-33). The generator keeps them for a page whose bytes do not
+    # change and writes the phase-1 values (null, false) for a new or changed page: measure and set them then.
+    assert [(e["max_cer"], e["enforce_must_contain"]) for e in entries] == [
+        (0.03, True),
+        (0.03, True),
+        (None, False),
+        (0.04, True),
+    ]
+    assert all(f.CHEQUE_NO in e["must_contain"] for e in entries[:3])
+    # mr_inkspread's tokens: three व words the main reading gets wrong, then three words with a real ब.
+    assert entries[3]["must_contain"] == ["पावती", "वाहनाची", "सुनावणीचे", "जबाब", "थकबाकी", "बोजा"]
+
+
+def test_build_ocr_smoke_keeps_the_thresholds_of_an_unchanged_page(tmp_path: Path) -> None:
+    entry = {"file": "mr_clean.pdf", "sha256": "ab" * 32, "max_cer": 0.03, "enforce_must_contain": True}
+    (tmp_path / "manifest.json").write_text(json.dumps({"schema_version": 1, "fixtures": [entry]}), encoding="utf-8")
+    assert bi._committed_smoke_thresholds(tmp_path) == {("mr_clean.pdf", "ab" * 32): (0.03, True)}
+    assert bi._committed_smoke_thresholds(tmp_path / "missing") == {}
 
 
 @pytest.mark.parametrize("fixture", oss.FIXTURES, ids=lambda fx: fx.stem)
@@ -435,6 +473,17 @@ def test_ocr_ground_truth_is_the_nfc_source_strings(fixture: oss.SmokeFixture) -
     assert text == fixture.ground_truth_text() and unicodedata.is_normalized("NFC", text)
     assert text.splitlines()[-1] == f.FICTION_NOTICE[fixture.content_language]
     assert vi.devanagari_share(text) >= 0.6 and vi.letters(text) >= 200
+    report = vs.Report()
+    vi.check_image_only_pdf(SMOKE_DIR / fixture.pdf, report, fixture.dpi_range)
+    assert report.errors == []
+    if fixture.stem == "mr_inkspread":
+        # OB-33: a page about one letter confusion, not the script coverage of the cheque pages: many व, some
+        # words with a real ब, Marathi full stops, 12 pt with spread ink.
+        assert text.count("व") >= 50 and text.count("ब") >= 8
+        assert "।" not in text and "॥" not in text
+        assert fixture.body_pt == 12.0 and fixture.scan.ink_spread == 2
+        return
+    assert fixture.body_pt == oss.BODY_FONT_PT and fixture.scan.ink_spread == 0
     for needle in ("क्ष", "त्र", "द्ध", "र्य", "₹"):
         assert needle in text
     if fixture.content_language == "hi":
@@ -443,9 +492,6 @@ def test_ocr_ground_truth_is_the_nfc_source_strings(fixture: oss.SmokeFixture) -
         assert "।" not in text and "॥" not in text  # Marathi sentences end with the full stop
     assert "़" in text  # a nukta letter (NFC keeps क़ ख़ ग़ ज़ ड़ ढ़ फ़ य़ decomposed)
     assert any(line.isascii() for line in text.splitlines())  # one English line
-    report = vs.Report()
-    vi.check_image_only_pdf(SMOKE_DIR / fixture.pdf, report, fixture.dpi_range)
-    assert report.errors == []
 
 
 def test_fold_search_mirror_matches_the_design_table() -> None:

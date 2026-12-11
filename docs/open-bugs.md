@@ -49,7 +49,8 @@ file, name or result of it left that laptop; the counts below are the only recor
 request that adds her other file types
 ([FU-55](follow-ups.md#fu-55-her-other-file-types-word-97-documents-photos-archives-and-larger-pdfs)). OB-32 was found
 on 2026-12-11 in documenting the filing copy and the PDF export and fixed in the same pull request (under "Closed").
-OB-28, found on
+OB-33, reported by the product owner on 2026-12-11, was fixed the same day in a pull request of its own (under
+"Closed"). OB-28, found on
 2026-11-17 in the capture of the English screenshots, and OB-27, found on 2026-11-16 in the work on FU-34 to FU-48, were
 fixed at the product owner's decision; OB-22 to OB-26, found the same day in a scan of the interface by hand (the Docker
 stack of `main` in Chrome), were fixed that day (all under "Closed"); the add-on features found in that scan are FU-34
@@ -130,7 +131,85 @@ found in the same work, were fixed on 2026-11-12 (pull request #64). OB-22 to OB
 scan of the interface by hand (the Docker stack of `main` in Chrome) and fixed the same day (pull request
 #70). OB-27, found the same day in the work on FU-34 to FU-48, was fixed the next day (pull request
 #75). OB-28, found on 2026-11-17 in the capture of the English screenshots, was fixed the same day (pull request #76). OB-32, found on
-2026-12-11 in documenting the filing copy and the PDF export, was fixed the same day (pull request #86).
+2026-12-11 in documenting the filing copy and the PDF export, was fixed the same day (pull request #86). OB-33,
+reported by the product owner on 2026-12-11, was fixed the same day (pull request #88).
+
+### OB-33: Marathi OCR reads the letter va as ba on photocopied scans
+
+- **Status:** Fixed (2026-12-11, pull request #88) at the product owner's request of the same day ("व is treated as
+  ब in marathi in most of the cases, can you fix it?", then "yes please build fix as its own PR.",
+  [USER_DECISIONS](design/indic/USER_DECISIONS.md#marathi-ocr-va-read-as-ba-2026-12-11)). The fix: scanned Marathi
+  pages are read a second time with the more accurate `tessdata_best` `mar` model, and that reading only decides ब
+  against व (`VERDICTUM_OCR_CROSS_CHECK`, on by default; `OCR_CROSS_CHECKS` in `backend/verdictum/languages.py`,
+  `cross_check_text` and `PageOcr` in `backend/verdictum/services/ingestion/ocr.py`):
+  * the api image adds the model as `mar_best.traineddata` (tesseract-ocr/tessdata_best commit
+    `e12c65a915945e4c28e237a9b52bc4a8f39a0cec`, file `mar.traineddata`, SHA-256
+    `799405456528ffd688bc8173ea9179c0646120436ac35099dccb175c4c70f652`, 13,437,670 bytes, Apache-2.0) with
+    `ADD --checksum`, checks it again with `sha256sum -c` and lists the five models as the runtime user (uid 10001),
+    as for the Hindi model of OB-1;
+  * a Marathi page whose main reading (the Debian "fast" `mar` model with `eng`) holds a ब is read again with
+    `mar_best+eng`. The two readings are aligned word by word, then letter by letter inside each differing stretch
+    of at most 120 characters, and only a ब of the main reading whose aligned letter in the second reading is व
+    becomes व. Nothing else of the second reading is used: the text, its lines and its confidence stay those of the
+    main reading, and a व is never turned into ब;
+  * where `mar_best` is not installed, the worker start lists it in `ocr.language_pack_missing` and Marathi pages
+    are read once, with the warning "ocr cross-check model unavailable; the cross-check is skipped" (once per
+    document); a failed second reading keeps the main one. The log records only the number of corrected letters;
+  * Hungarian, English and Hindi pages, and Marathi pages without a ब, are read once as before. A page with a usable
+    text layer is not OCR'd at all; a broken Marathi text layer (fragmented, Shree-Lipi or Kruti Dev) re-read by
+    Tesseract gets the same cross-check.
+
+  How it was checked (2026-12-11):
+  * unit tests: `backend/tests/test_ocr_cross_check.py` (the alignment, only ब → व and never the reverse, lines and
+    other differences kept, long stretches left alone, only Marathi, the setting, the engine and the allow-list, a
+    missing model not retried and logged once, a failed second reading, no text in the log), a scanned Marathi page
+    read with `mar+eng` and `mar_best+eng` in `test_ingestion_pipeline.py`, and `test_config.py`,
+    `test_worker_ocr_packs.py`, `test_ingestion_extract.py` and `test_ocr_selftest.py`;
+  * a fourth fictional OCR proof page, `samples/ocr-smoke/mr_inkspread.pdf` (12 pt, spread ink like a photocopy of
+    a photocopy, 200 DPI; [testing.md §3.3](testing.md#33-real-tesseract-tests-and-the-ocr-proof)). In the api image
+    the gated self-test reads it at gate CER 0.0153 with all six tokens, among them the व words पावती, वाहनाची and
+    सुनावणीचे; with `VERDICTUM_OCR_CROSS_CHECK=false` the gate CER is 0.0209 and those three words are missing (read
+    with ब). Its `max_cer` is 0.04 and its tokens are enforced; the three older pages read exactly as before;
+  * browser journey 52 (`frontend/e2e/functional/india.spec.ts`): the page, uploaded as Marathi, shows the three व
+    words in the viewer and keeps the real ब of जबाब, थकबाकी and बोजा, and a case search for पावती finds it.
+- **Found:** 2026-12-11, by the product owner, comparing OCR readings of real Marathi court scans of a pilot user
+  with the pages (read locally, not in the repository).
+- **Area:** OCR of scanned Marathi documents (`backend/verdictum/services/ingestion/ocr.py`, the Tesseract models of
+  the api image).
+- **Severity:** Medium (wrong text in a narrow but common case: photocopies, faxes and blurred scans of about 150 DPI).
+- **Description:** where spread ink or blur fills in the loop of व, the Debian "fast" `mar` model reads it as ब. On
+  the hand-corrected lines of the pilot user's pages (5 of 15 pages, 159 lines, doubtful letters settled in a blind
+  check by the product owner) it read 13 of the 152 व as ब; on fictional renders of a photocopy of a photocopy, 12 %
+  of the व (57 % in one typeface), for example वकील as बकील and किंवा as किंबा.
+- **Impact:** a search for a word with व missed the page (search folds neither letter into the other), quotes in
+  answers and drafts carried the misspelling, and the viewer showed the wrong word.
+- **How to reproduce (before the fix):** in the api image, `VERDICTUM_OCR_CROSS_CHECK=false python -m
+  verdictum.ocr_selftest --fixtures /fixtures`: `mr_inkspread.pdf` misses पावती, वाहनाची and सुनावणीचे.
+- **Workaround:** none before the fix (a search with ब instead of व).
+- **Measurement (2026-12-11, locally, no cost):** OCR programs compared on the hand-corrected lines (character error
+  rate): Surya 2.78 % (its model weights' licence restricts commercial use; about 4 minutes a page on the laptop),
+  Tesseract with the Debian "fast" `mar` model 3.02 %, `tessdata_best` `mar` 3.93 %, `tessdata_best`
+  `script/Devanagari` 3.94 %, PaddleOCR-VL 4.06 % (about 4 minutes a page), PaddleOCR 4.5 to 5.0 %, EasyOCR 10.6 %,
+  the local vision model qwen3.5:4b 13 %. No program that fits the image and runs at Tesseract's speed reads better
+  than the fast model, so it stays the main reading. The `tessdata_best` model reads व better but the other letters
+  worse, so it only decides ब against व: on the lines it corrected 10 of the 13 misread व and changed none of the 88
+  real ब (CER 3.02 % → 2.91 %), at about 3.3 s more per page on the laptop (Tesseract 5.4) and 1.5 to 2.2 s more per
+  Marathi proof page in the image (Tesseract 5.3.0). On all 15 pages it changed 0 to 12 letters a page. On the 7
+  pages that were not corrected by hand it changed 28 words; in a blind check (each word's two spellings next to its
+  crop of the scan, in random order) the product owner judged the corrected spelling right in all 28.
+- **Where it is referenced:** [testing.md §3.3](testing.md#33-real-tesseract-tests-and-the-ocr-proof),
+  [deployment.md §5.1 and §5.9](deployment.md#59-ocr-languages-and-language-packs), [operations.md](operations.md),
+  [ai-pipeline.md](ai-pipeline.md), [architecture.md](architecture.md),
+  [ADR 0007](adr/0007-tesseract-ocr-with-vision-fallback.md), [third-party.md](third-party.md),
+  [translations.md](translations.md),
+  [follow-ups.md FU-66](follow-ups.md#fu-66-the-marathi-cross-check-model-and-the-journey-count-in-ci),
+  [../samples/ocr-smoke/README.md](../samples/ocr-smoke/README.md), `backend/verdictum/languages.py`.
+- **Proposed fix:** done as described. Not done: a correction from Tesseract's Marathi word list (ब → व where only
+  the व spelling is a word) turned real ब into व; switching the main reading to the `tessdata_best`
+  model would read the other letters worse; Surya and PaddleOCR-VL take about 4 minutes a page on the laptop (and
+  Surya's licence restricts commercial use).
+- **Revisit:** when the Tesseract models change, when more real Marathi pages can be measured, or when another letter
+  confusion shows up (`OCR_CROSS_CHECKS` takes more letter pairs and languages); Hindi scans were not measured.
 
 ### OB-32: The audit log calls every draft export "Draft exported (DOCX)", also a PDF and a filing copy
 

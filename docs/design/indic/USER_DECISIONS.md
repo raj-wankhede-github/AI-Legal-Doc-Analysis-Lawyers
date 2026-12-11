@@ -696,3 +696,22 @@ What that means:
   server.
 - **Later:** her other file types, a test run on her whole folder, her matter register in the hearing diary and her
   setup on this laptop are separate pull requests ([follow-ups](../../follow-ups.md)).
+
+## Marathi OCR: va read as ba (2026-12-11)
+
+The product owner's messages of 2026-12-11, verbatim, after comparing the OCR readings of real Marathi court scans of
+a pilot user with the pages (read locally; no page, text or name of them is in the repository):
+
+> "व is treated as ब in marathi in most of the cases, can you fix it?"
+
+After the agent's measurement (the owner corrected five pages by hand and settled the doubtful letters in a blind
+check) and its proposal, a second Tesseract reading of Marathi pages that only decides ब against व:
+
+> "yes please build fix as its own PR."
+
+What that means:
+- Scanned Marathi pages are read a second time with the `tessdata_best` `mar` model (`mar_best` in the image), and
+  only a ब of the main reading that this model reads as व is corrected (`VERDICTUM_OCR_CROSS_CHECK`, on by default;
+  [OB-33](../../open-bugs.md#ob-33-marathi-ocr-reads-the-letter-va-as-ba-on-photocopied-scans)).
+- One pull request of its own, with its tests, a fictional OCR proof page (`samples/ocr-smoke/mr_inkspread.pdf`) and
+  browser journey 52. Hungarian, English and Hindi OCR are unchanged.
