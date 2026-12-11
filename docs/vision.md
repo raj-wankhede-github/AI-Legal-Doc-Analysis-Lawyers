@@ -1285,9 +1285,10 @@ Verdictum deliberately does **not**:
 
 - 78 API operations in the OpenAPI schema (since 2026-10-28 including `GET` and `PATCH /api/admin/ai-settings`, since
   2026-11-04 `GET /api/auth/accounts`, `POST /api/auth/accounts/switch` and `POST /api/auth/logout-all`).
-- About 3,300 backend tests (3,312 collected): on SQLite 3,217 passed and 95 skipped on 2026-12-11, after the DRT
-  court papers, the filing copy and the PDF export (88 PostgreSQL-only tests; the full suite on PostgreSQL 17 had
-  3,304 passed and 8 skipped); on SQLite 3,022 passed and 94 skipped on 2026-11-17, after OB-27,
+- About 3,300 backend tests (3,341 collected): on SQLite 3,245 passed and 96 skipped on 2026-12-11, after the Marathi
+  OCR cross-check of OB-33; earlier that day 3,217 passed and 95 skipped, after the DRT court papers, the filing copy
+  and the PDF export (88 PostgreSQL-only tests; the full suite on PostgreSQL 17 had 3,304 passed and 8 skipped);
+  on SQLite 3,022 passed and 94 skipped on 2026-11-17, after OB-27,
   FU-50 and FU-51 (87 PostgreSQL-only tests; the full suite on PostgreSQL 17 had 3,108 passed and 8
   skipped); on SQLite 2,956 passed and 91 skipped on 2026-11-16, after the
   follow-ups FU-34 to FU-48 (84 PostgreSQL-only tests; the full suite on PostgreSQL 17 had 3,039 passed and 8
